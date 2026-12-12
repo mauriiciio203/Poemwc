@@ -122,45 +122,63 @@ done
 [ -w "$home" ] || die 'No puedo escribir en HOME.' 'Cannot write to HOME.'
 
 # ---------- Privilegios / Privileges ----------
+# Detecta y usa el mejor método de escalado de privilegios disponible.
+# Orden de preferencia: root directo > doas > sudo > pkexec > su -c
+# Esto funciona en Linux, BSD e illumos/OpenIndiana.
+get_priv_cmd() {
+    if [ "$(id -u)" -eq 0 ]; then
+        printf 'exec'
+        return 0
+    fi
+    if command -v doas >/dev/null 2>&1; then
+        printf 'doas'
+        return 0
+    fi
+    if command -v sudo >/dev/null 2>&1; then
+        printf 'sudo'
+        return 0
+    fi
+    if command -v pkexec >/dev/null 2>&1; then
+        printf 'pkexec'
+        return 0
+    fi
+    if command -v su >/dev/null 2>&1; then
+        printf 'su'
+        return 0
+    fi
+    return 1
+}
+
 priv() {
     if [ "${dry:-no}" = yes ]; then
         printf '  [dry] root: %s\n' "$*"
         return 0
     fi
-    if [ "$(id -u)" -eq 0 ]; then
-        "$@"
-        return $?
-    fi
-    if command -v sudo >/dev/null 2>&1; then
-        sudo "$@"
-        return $?
-    fi
-    if command -v doas >/dev/null 2>&1; then
-        doas "$@"
-        return $?
-    fi
-    if command -v pkexec >/dev/null 2>&1; then
-        pkexec "$@"
-        return $?
-    fi
-    if command -v su >/dev/null 2>&1; then
-        _cmd=
-        for _a in "$@"; do
-            _esc=$(printf '%s' "$_a" | sed "s/'/'\\\\''/g")
-            _cmd="$_cmd '$_esc'"
-        done
-        su -c "$_cmd" root
-        return $?
-    fi
-    warn 'No hay sudo, doas, pkexec ni su para ejecutar como root.' \
-         'No sudo, doas, pkexec or su available to run as root.'
-    return 1
+    _priv_cmd=$(get_priv_cmd) || {
+        warn 'No hay doas, sudo, pkexec ni su para ejecutar como root.' \
+             'No doas, sudo, pkexec or su available to run as root.'
+        return 1
+    }
+    case "$_priv_cmd" in
+        exec) "$@" ;;
+        doas) doas "$@" ;;
+        sudo) sudo "$@" ;;
+        pkexec) pkexec "$@" ;;
+        su)
+            _cmd=
+            for _a in "$@"; do
+                _esc=$(printf '%s' "$_a" | sed "s/'/'\\\\''/g")
+                _cmd="$_cmd '$_esc'"
+            done
+            su -c "$_cmd" root
+            ;;
+    esac
 }
 
 have_priv() {
     [ "$(id -u)" -eq 0 ] ||
-        command -v sudo >/dev/null 2>&1 ||
         command -v doas >/dev/null 2>&1 ||
+        command -v sudo >/dev/null 2>&1 ||
         command -v pkexec >/dev/null 2>&1 ||
         command -v su >/dev/null 2>&1
 }
@@ -172,6 +190,13 @@ detect_distro() {
         FreeBSD) distro=freebsd; return ;;
         OpenBSD) distro=openbsd; return ;;
         NetBSD)  distro=netbsd; return ;;
+        SunOS)
+            _rel=$(uname -r 2>/dev/null || echo)
+            case "$_rel" in
+                5.11) distro=openindiana ;;  # illumos-based
+                *)    distro=sunos ;;
+            esac
+            return ;;
     esac
     _id=; _like=
     if [ -r /etc/os-release ]; then
@@ -209,6 +234,7 @@ detect_pm() {
         freebsd) pm=pkg ;;
         openbsd) pm=pkg_add ;;
         netbsd) pm=pkgin ;;
+        openindiana|sunos) pm=pkg ;;
         *)
             for _c in pacman xbps-install apk apt-get dnf zypper emerge cave nix pkg pkg_add pkgin; do
                 if command -v "$_c" >/dev/null 2>&1; then
@@ -227,6 +253,13 @@ detect_pm() {
 detect_init() {
     case "$(uname -s 2>/dev/null || echo unknown)" in
         FreeBSD|OpenBSD|NetBSD) init=bsd; return ;;
+        SunOS)
+            if command -v svcadm >/dev/null 2>&1 && command -v svcs >/dev/null 2>&1; then
+                init=smf
+            else
+                init=bsd
+            fi
+            return ;;
     esac
     if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
         init=systemd
@@ -259,7 +292,7 @@ pkg_sync() {
         zypper) priv zypper --non-interactive refresh ;;
         emerge) priv emaint sync -a ;;
         cave)   priv cave sync ;;
-        pkg)    priv pkg update ;;
+        pkg)    priv pkg refresh 2>/dev/null || priv pkg update ;;
         pkg_add) return 0 ;;
         pkgin)  priv pkgin update ;;
         *)      return 0 ;;
@@ -566,7 +599,7 @@ run_checks() {
 
     log 'Herramientas / Tools'
     for _c in labwc waybar foot fuzzel swaybg fzf chafa grim slurp nmtui nmcli \
-        bluetoothctl brightnessctl fc-list notify-send xmllint wal htop cava \
+        bluetoothctl brightnessctl fc-list xmllint wal htop cava \
         dbus-daemon dbus-launch wlr-randr poem; do
         if command -v "$_c" >/dev/null 2>&1; then
             printf '   [x] %s\n' "$_c"
@@ -784,6 +817,16 @@ deps_netbsd() {
         gcc networkmanager polkit libxml2 brightnessctl wlr-randr
 }
 
+deps_openindiana() {
+    pkg_install_many \
+        labwc waybar foot fuzzel swaybg fzf chafa imagemagick psmisc fontconfig libnotify \
+        python3 py3-pip pipewire wireplumber pipewire-pulse pipewire-alsa alsa-utils \
+        grim slurp wl-clipboard xdg-desktop-portal xdg-desktop-portal-wlr xdg-utils \
+        dbus htop cava fastfetch git curl rust cargo gcc make \
+        network-manager polkit rtkit util-linux procps iproute2 libxml2 brightnessctl wlr-randr \
+        bluez seatd xwayland
+}
+
 install_deps() {
     [ "$want_deps" = yes ] || return 0
     log "Instalando dependencias / installing dependencies ($distro)..."
@@ -806,6 +849,8 @@ install_deps() {
             freebsd) deps_freebsd ;;
             openbsd) deps_openbsd ;;
             netbsd) deps_netbsd ;;
+            openindiana) deps_openindiana ;;
+            sunos) deps_openindiana ;;
             *) warn "Distro no reconocida; instala las dependencias manualmente: $distro" \
                     "Unknown distro; install dependencies manually: $distro" ;;
         esac
@@ -985,6 +1030,10 @@ svc_name() {
         dinit:dbus) echo dbus ;;
         dinit:seatd) echo seatd ;;
         dinit:elogind) echo elogind ;;
+        smf:nm) echo NetworkManager ;;
+        smf:bt) echo bluetooth ;;
+        smf:dbus) echo dbus ;;
+        smf:seatd) echo seatd ;;
         bsd:nm) echo networkmanager ;;
         bsd:bt) echo hcsecd ;;
         bsd:dbus) echo dbus ;;
@@ -1001,6 +1050,7 @@ svc_active() {
         runit)   sv status "$_name" 2>/dev/null | grep -q '^run:' ;;
         s6)      s6-svstat "/run/service/$_name" 2>/dev/null | grep -q '^up' ;;
         dinit)   dinitctl status "$_name" 2>/dev/null | grep -qi started ;;
+        smf)     svcs "$_name" >/dev/null 2>&1 ;;
         bsd)     service "$_name" status >/dev/null 2>&1 ;;
         *) return 1 ;;
     esac
@@ -1023,6 +1073,7 @@ svc_enable() {
             return 1 ;;
         s6) return 0 ;;
         dinit) priv dinitctl enable "$_name" >/dev/null 2>&1 ;;
+        smf) priv svcadm enable "$_name" >/dev/null 2>&1 ;;
         bsd) priv sysrc "${_name}_enable=YES" >/dev/null 2>&1 ;;
         *) return 1 ;;
     esac
@@ -1038,6 +1089,7 @@ svc_start() {
         runit)   priv sv start "$_name" 2>/dev/null || priv sv up "$_name" ;;
         s6)      priv s6-rc -u change "$_name" ;;
         dinit)   priv dinitctl start "$_name" ;;
+        smf)     priv svcadm enable "$_name" ;;
         bsd)     priv service "$_name" start ;;
         *) return 1 ;;
     esac
@@ -1106,9 +1158,9 @@ setup_network() {
     fi
     if has_connection && [ "$force_net" != yes ]; then
         svc_enable nm || :
-        warn 'Hay conexión con otro gestor: NO se inicia NetworkManager.' \
-             'Another manager has connectivity: NOT starting NetworkManager.'
-        warn 'Usa --enable-network para forzarlo.' 'Use --enable-network to force it.'
+        log 'Conexión activa detectada: NO se inicia NetworkManager para no cortarla.' \
+             'Active connection detected: NOT starting NetworkManager to avoid disconnecting.'
+        log 'Usa --enable-network para forzar el inicio si es necesario.' 'Use --enable-network to force start if needed.'
         return 0
     fi
     svc_enable nm || warn 'No se pudo habilitar NetworkManager.' 'Could not enable NetworkManager.'
@@ -1132,12 +1184,78 @@ setup_bluetooth() {
         warn 'No se detectó adaptador Bluetooth.' 'No Bluetooth adapter detected.'
         return 0
     }
+
+    # Configurar regla passwordless para gestionar servicio bluetooth (evita prompt de doas/sudo)
+    setup_bluetooth_privileges
+
     svc_enable bt || { warn 'No se pudo habilitar Bluetooth.' 'Could not enable Bluetooth.'; return 0; }
     svc_active bt || svc_start bt || warn 'No se pudo iniciar Bluetooth.' 'Could not start Bluetooth.'
     if command -v rfkill >/dev/null 2>&1; then
         priv rfkill unblock bluetooth 2>/dev/null || :
     fi
     log 'Bluetooth listo / ready.'
+}
+
+# Configura regla passwordless para poem-service manage bluetooth
+setup_bluetooth_privileges() {
+    [ "${dry:-no}" = no ] || return 0
+    _me=$(id -un)
+    _svc_name=$(svc_name bt 2>/dev/null || echo bluetooth)
+
+    # sudo
+    if command -v sudo >/dev/null 2>&1; then
+        _sudoers="/etc/sudoers.d/poemwc-bluetooth"
+        priv sh -c "printf '%s ALL=(ALL) NOPASSWD: /usr/bin/systemctl start %s, /usr/bin/systemctl stop %s, /usr/bin/systemctl restart %s, /usr/bin/systemctl enable %s, /usr/bin/systemctl disable %s, /usr/bin/systemctl status %s\n' \
+            '$_me' '$_svc_name' '$_svc_name' '$_svc_name' '$_svc_name' '$_svc_name' '$_svc_name' > '$_sudoers' 2>/dev/null && \
+        printf '%s ALL=(ALL) NOPASSWD: /usr/sbin/rc-service %s start, /usr/sbin/rc-service %s stop, /usr/sbin/rc-service %s restart, /usr/sbin/rc-update add %s default, /usr/sbin/rc-update del %s default, /usr/sbin/rc-service %s status\n' \
+            '$_me' '$_svc_name' '$_svc_name' '$_svc_name' '$_svc_name' '$_svc_name' '$_svc_name' >> '$_sudoers' 2>/dev/null && \
+        chmod 440 '$_sudoers' 2>/dev/null" || :
+    fi
+
+    # doas
+    if command -v doas >/dev/null 2>&1; then
+        _doas_conf="/etc/doas.conf"
+        # Orden de args para rc-service: <servicio> <acción> (ej: bluetooth start)
+        # systemctl usa: <acción> <servicio> (ej: start bluetooth)
+        case "$init" in
+            openrc)
+                _rules="
+permit nopass $_me as root cmd systemctl args start $_svc_name
+permit nopass $_me as root cmd systemctl args stop $_svc_name
+permit nopass $_me as root cmd systemctl args restart $_svc_name
+permit nopass $_me as root cmd systemctl args enable $_svc_name
+permit nopass $_me as root cmd systemctl args disable $_svc_name
+permit nopass $_me as root cmd systemctl args status $_svc_name
+permit nopass $_me as root cmd rc-service args $_svc_name start
+permit nopass $_me as root cmd rc-service args $_svc_name stop
+permit nopass $_me as root cmd rc-service args $_svc_name restart
+permit nopass $_me as root cmd rc-service args $_svc_name status
+permit nopass $_me as root cmd rc-update args add $_svc_name default
+permit nopass $_me as root cmd rc-update args del $_svc_name default
+"
+                ;;
+            *)
+                _rules="
+permit nopass $_me as root cmd systemctl args start $_svc_name
+permit nopass $_me as root cmd systemctl args stop $_svc_name
+permit nopass $_me as root cmd systemctl args restart $_svc_name
+permit nopass $_me as root cmd systemctl args enable $_svc_name
+permit nopass $_me as root cmd systemctl args disable $_svc_name
+permit nopass $_me as root cmd systemctl args status $_svc_name
+permit nopass $_me as root cmd rc-service args start $_svc_name
+permit nopass $_me as root cmd rc-service args stop $_svc_name
+permit nopass $_me as root cmd rc-service args restart $_svc_name
+permit nopass $_me as root cmd rc-service args status $_svc_name
+permit nopass $_me as root cmd rc-update args add $_svc_name default
+permit nopass $_me as root cmd rc-update args del $_svc_name default
+"
+                ;;
+        esac
+        printf '%s\n' "$_rules" | while IFS= read -r _rule; do
+            [ -z "$_rule" ] && continue
+            grep -qxF "$_rule" "$_doas_conf" 2>/dev/null || priv sh -c "echo '$_rule' >> '$_doas_conf'" 2>/dev/null || :
+        done
+    fi
 }
 
 setup_brightness() {
@@ -1220,16 +1338,47 @@ make_default_wallpaper() {
 
 init_pywal() {
     mkdir -p "$cache_dir/wal"
+    # Leer modo de paleta persistido (original/vivid/inverted)
+    _palette_mode="original"
+    [ ! -r "$cache_dir/wal/palette-mode" ] || read -r _palette_mode < "$cache_dir/wal/palette-mode" 2>/dev/null || _palette_mode="original"
+
+    # Detectar wallpaper actual: 1) poem-wallpaper (guardado por wallpaper-selector), 2) wal cache, 3) swaybg actual, 4) Pictures/Wallpapers, 5) default
     if [ ! -s "$cache_dir/wal/poem-wallpaper" ]; then
-        _wall=$(find_wallpaper || make_default_wallpaper || :)
+        _wall=
+        # 1. Ver si hay wallpaper guardado por wallpaper-selector
+        [ ! -r "$cache_dir/wal/poem-wallpaper" ] || read -r _wall < "$cache_dir/wal/poem-wallpaper" 2>/dev/null || _wall=
+        # 2. Ver cache de wal
+        [ -n "$_wall" ] || { [ ! -r "$cache_dir/wal/wal" ] || read -r _wall < "$cache_dir/wal/wal" 2>/dev/null || _wall=; }
+        # 3. Intentar detectar wallpaper actual de swaybg (si está corriendo)
+        [ -n "$_wall" ] || _wall=$(pgrep -x swaybg >/dev/null 2>&1 && ps -eo args= -C swaybg 2>/dev/null | head -1 | sed -n 's/.*-i //p' | sed 's/ .*//') || _wall=
+        [ -f "$_wall" ] || _wall=
+        # 4. Buscar en directorio de wallpapers
+        [ -n "$_wall" ] || _wall=$(find_wallpaper || make_default_wallpaper || :)
         [ -n "$_wall" ] && printf '%s\n' "$_wall" > "$cache_dir/wal/poem-wallpaper"
     fi
-    [ -s "$cache_dir/wal/colors-waybar.css" ] && return 0
+    # vivid/inverted deben regenerarse siempre para no quedarse con una paleta
+    # original cacheada; en original basta con reutilizar la caché existente.
+    if [ "$_palette_mode" = original ] && [ -s "$cache_dir/wal/colors-waybar.css" ]; then
+        return 0
+    fi
     have_wal || { warn 'pywal no disponible: se usan colores de respaldo.' 'pywal unavailable: using fallback colors.'; return 0; }
-    _wall=$(find_wallpaper || make_default_wallpaper || :)
+    _wall=$(cat "$cache_dir/wal/poem-wallpaper" 2>/dev/null || find_wallpaper || make_default_wallpaper || :)
     [ -n "$_wall" ] || { warn 'Sin wallpaper para inicializar pywal.' 'No wallpaper to initialize pywal.'; return 0; }
-    log "Inicializando pywal con / with: $_wall"
-    if wal_run -n -q -t -e -i "$_wall"; then
+    log "Inicializando pywal con / with: $_wall (modo: $_palette_mode)"
+    _selector="$config_dir/labwc/wallpaper-selector.sh"
+    if [ -x "$_selector" ] && "$_selector" --palette-only "$_wall" >/dev/null 2>&1; then
+        return 0
+    fi
+    if [ "$_palette_mode" != original ] && [ -s "$cache_dir/wal/colors-waybar.css" ]; then
+        warn "No se pudo regenerar la paleta $_palette_mode; se conserva la caché actual." \
+             "Could not regenerate $_palette_mode palette; keeping current cache."
+        return 0
+    fi
+    if [ "$_palette_mode" != original ]; then
+        warn "No se pudo regenerar la paleta $_palette_mode; se usa original temporalmente." \
+             "Could not regenerate $_palette_mode palette; using original temporarily."
+    fi
+    if wal_run wal -n -q -t -e -i "$_wall"; then
         [ -f "$cache_dir/wal/wal" ] || printf '%s\n' "$_wall" > "$cache_dir/wal/wal"
     else
         warn 'pywal falló; se usan colores de respaldo.' 'pywal failed; using fallback colors.'
@@ -1268,7 +1417,7 @@ summary() {
     printf '  Backups reversibles / reversible backups: %s\n' "$state"
     printf '\n  Binarios clave / key binaries:\n'
     for _c in labwc waybar foot fuzzel swaybg nmtui nmcli bluetoothctl brightnessctl \
-        fzf chafa grim slurp wal htop cava pfetch notify-send dbus-launch wlr-randr poem; do
+        fzf chafa grim slurp wal htop cava pfetch dbus-launch wlr-randr poem; do
         if command -v "$_c" >/dev/null 2>&1; then
             printf '   [x] %s\n' "$_c"
         else
@@ -1413,7 +1562,12 @@ if [ "$infinite" = yes ]; then
     build_log="$cache_dir/poemwc/build.log"
     mkdir -p "$build_target" "$(dirname "$build_log")"
     log 'Compilando labwc-infinite / building labwc-infinite...'
-    if ( cd "$root/labwc-infinite" &&
+    # Verificar que el directorio existe (evita error "can't cd" en bootstrap remoto)
+    if [ ! -d "$root/labwc-infinite" ]; then
+        warn 'Directorio labwc-infinite no encontrado; se omite.' \
+             'labwc-infinite directory not found; skipping.'
+        infinite=no
+    elif ( cd "$root/labwc-infinite" 2>/dev/null &&
          CARGO_TARGET_DIR="$build_target" "$cargo_bin" build --release --locked ) \
          >"$build_log" 2>&1; then
         cp "$build_target/release/labwc-infinite" "$stage/.local/bin/labwc-infinite"
@@ -1540,6 +1694,7 @@ while IFS= read -r rel; do
 done < "$backup/manifest"
 
 rm -f "$config_dir/labwc/conf.d/workspaces.xml"
+rm -f "$bin_dir/ws-indicator"
 
 # Permisos explícitos / explicit permissions
 chmod 755 "$bin_dir" 2>/dev/null || :
@@ -1557,6 +1712,11 @@ if command -v fc-cache >/dev/null 2>&1; then
     if [ "${fonts_changed:-no}" = yes ] || [ -d "$data_dir/fonts" ]; then
         fc-cache -f >/dev/null 2>&1 || warn 'fc-cache falló.' 'fc-cache failed.'
     fi
+fi
+
+# Aplicar colores completamente (recargar mako, waybar, tema labwc)
+if [ -x "$bin_dir/wal-waybar" ]; then
+    "$bin_dir/wal-waybar" --no-exec >/dev/null 2>&1 || :
 fi
 
 # Recargar Waybar (reinicia una vez si la instancia no vigila el CSS)

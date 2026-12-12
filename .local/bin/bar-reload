@@ -3,7 +3,7 @@ set -u
 if [ -z "${XDG_RUNTIME_DIR:-}" ] || [ -z "${WAYLAND_DISPLAY:-}" ]; then
     exec "$HOME/.local/bin/bar-aplicar"
 fi
-cfgb="$HOME/.config/waybar"
+cfgb="${XDG_CONFIG_HOME:-$HOME/.config}/waybar"
 mode=larga
 [ ! -f "$cfgb/estado" ] || read -r mode < "$cfgb/estado" || :
 case "$mode" in
@@ -27,17 +27,10 @@ if [ -r "$pidfile" ]; then
     esac
 fi
 [ -n "$pid" ] || pid=$(pgrep -x waybar 2>/dev/null | head -n1 || :)
-restart() { exec "$HOME/.local/bin/bar-aplicar"; }
-[ -n "$pid" ] || restart
-grep -q '"reload_style_on_change"[[:space:]]*:[[:space:]]*true' "$cfg" 2>/dev/null || restart
-ver=$(waybar --version 2>/dev/null | sed -n 's/^Waybar v\([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1 \2/p')
-if [ -n "$ver" ]; then
-    set -- $ver
-    if [ "$1" -eq 0 ] && [ "$2" -lt 10 ]; then restart; fi
-fi
-want_cwd=$(cd "$cfgb/$mode" 2>/dev/null && pwd -P) || want_cwd=
-proc_cwd=$(readlink "/proc/$pid/cwd" 2>/dev/null || :)
-[ -z "$proc_cwd" ] || [ "$proc_cwd" = "$want_cwd" ] || restart
+# Nunca reiniciar waybar: solo recargar CSS vía reload_style_on_change.
+# Si waybar no está corriendo, bar-aplicar lo iniciará en la próxima sesión.
+[ -n "$pid" ] || exit 0
+grep -q '"reload_style_on_change"[[:space:]]*:[[:space:]]*true' "$cfg" 2>/dev/null || exit 0
 
 tmp=$(mktemp "$style.XXXXXX") || exit 1
 trap 'rm -f "$tmp"' EXIT

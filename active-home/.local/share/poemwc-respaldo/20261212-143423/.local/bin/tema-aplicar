@@ -1,0 +1,31 @@
+#!/bin/sh
+# Poemwc — aplica el themerc generado por pywal a labwc.
+# Por defecto actualiza archivos sin SIGHUP. Use --reload para enviar SIGHUP a labwc.
+set -u
+
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/wal"
+src="$cache/labwc-themerc"
+theme="${XDG_DATA_HOME:-$HOME/.local/share}/themes/sin-bordes/openbox-3/themerc"
+cfg="${XDG_CONFIG_HOME:-$HOME/.config}/labwc/themerc"
+
+[ -s "$src" ] || exit 0
+
+mkdir -p "$(dirname "$theme")" 2>/dev/null || :
+ln -sfn "$src" "$theme" 2>/dev/null || :
+# También se mantiene la copia de configuración para compositores que lean
+# directamente ~/.config/labwc/themerc.
+if [ -f "$cfg" ] && [ ! -L "$cfg" ]; then
+    cp "$src" "$cfg" 2>/dev/null || :
+fi
+
+[ "${1:-}" = --no-reload ] && exit 0
+[ "${1:-}" = --reload ] || exit 0
+[ -n "${WAYLAND_DISPLAY:-}" ] || exit 0
+pid=$(pgrep -x labwc 2>/dev/null | head -n1 || :)
+[ -n "$pid" ] || exit 0
+# Enviar SIGHUP para recargar tema
+kill -HUP "$pid" 2>/dev/null || :
+# Pequeña pausa para que labwc procese el SIGHUP antes de continuar
+sleep 0.05
+exit 0
+

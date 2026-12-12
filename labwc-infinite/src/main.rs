@@ -18,7 +18,7 @@ fn usage() -> ! {
         "labwc-infinite {}\n\n\
          USO:\n  \
          labwc-infinite daemon [--config RUTA]   inicia el demonio (poner en autostart)\n  \
-         labwc-infinite ctl COMANDO              toggle | on | off | home | reset | pan DX DY | coords | watch | status | quit\n  \
+         labwc-infinite ctl COMANDO              toggle | on | off | home | reset | sync | pan DX DY | coords | watch | status | quit\n  \
          labwc-infinite print-keybinds [--minimal] [--bin RUTA]\n                                          \
          bloque <keybind> para rc.xml\n  \
          labwc-infinite print-mouse [--fragment] [--bin RUTA]  bloque <mouse> para rc.xml\n  \

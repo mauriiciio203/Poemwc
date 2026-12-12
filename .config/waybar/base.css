@@ -16,7 +16,43 @@ window#waybar {
 }
 /* Exactamente dos divisorias: batería | usuario+coords+hora | workspaces */
 #custom-user,
-#custom-ws {
+#workspaces {
     border-left: 2px solid @wal_border;
+}
+
+/* Workspaces nativos (ext-workspace-v1): sin cajas, solo el activo resalta con @wal_alt. */
+#workspaces {
+    padding: 0 8px;
+}
+#workspaces button {
+    color: @wal_fg;
+    opacity: 0.55;
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    margin: 0;
+    padding: 0 5px;
+    min-width: 0;
+}
+#workspaces button:hover {
+    opacity: 0.85;
+}
+#workspaces button label {
+    color: @wal_fg;
+    padding: 0;
+    font-family: "Xanh Mono", "EB Garamond", monospace;
+    font-style: italic;
+}
+#workspaces button.active,
+#workspaces button.active label {
+    color: @wal_alt;
+    opacity: 1;
+    font-weight: bold;
+}
+#workspaces button.urgent,
+#workspaces button.urgent label {
+    color: @wal_alt;
+    opacity: 1;
 }
 

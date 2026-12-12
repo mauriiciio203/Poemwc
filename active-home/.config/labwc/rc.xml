@@ -1,0 +1,236 @@
+<?xml version="1.0"?>
+<labwc_config>
+  <core>
+    <gap>24</gap>
+    <resizeBorder>0</resizeBorder>
+  </core>
+
+  <focus>
+    <followMouse>yes</followMouse>
+    <raiseOnFocus>yes</raiseOnFocus>
+  </focus>
+
+  <desktops number="4" popupTime="0">
+    <names>
+      <name>1</name>
+      <name>2</name>
+      <name>3</name>
+      <name>4</name>
+    </names>
+  </desktops>
+
+  <theme>
+    <name>sin-bordes</name>
+    <cornerRadius>0</cornerRadius>
+    <keepBorder>yes</keepBorder>
+    <maximizedDecoration>none</maximizedDecoration>
+  </theme>
+
+  <windowRules>
+    <windowRule identifier="*" type="normal" serverDecoration="yes">
+      <action name="SetDecorations" decorations="border" forceSSD="yes" />
+    </windowRule>
+  </windowRules>
+
+  <keyboard>
+    <default />
+
+    <!-- Cerrar ventana con Super + Q -->
+    <keybind key="W-q">
+      <action name="Close" />
+    </keybind>
+
+    <!-- Lanzar terminal Foot con Super + Enter -->
+    <keybind key="W-Return">
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" foot'</command></action>
+    </keybind>
+
+    <!-- Lanzar Fuzzel con Super + D -->
+    <keybind key="W-d">
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" fuzzel'</command></action>
+    </keybind>
+
+    <!-- Lanzar selector de wallpapers dentro de Foot con Super + W -->
+    <keybind key="W-w">
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" foot -e "$HOME/.config/labwc/wallpaper-selector.sh"'</command></action>
+    </keybind>
+
+    <!-- Menú de modo de paleta (original/vivid/inverted) con Super + P -->
+    <keybind key="W-p">
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.local/bin/palette-menu"'</command></action>
+    </keybind>
+
+    <!-- Captura de pantalla con Super + Shift + S -->
+    <keybind key="W-S-s">
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.config/labwc/screenshot-menu.sh"'</command></action>
+    </keybind>
+
+    <!-- Cambiar entre Workspaces con Super + 1, 2, 3, 4 -->
+    <keybind key="W-1">
+      <action name="GoToDesktop" to="1" />
+    </keybind>
+    <keybind key="W-2">
+      <action name="GoToDesktop" to="2" />
+    </keybind>
+    <keybind key="W-3">
+      <action name="GoToDesktop" to="3" />
+    </keybind>
+    <keybind key="W-4">
+      <action name="GoToDesktop" to="4" />
+    </keybind>
+
+    <!-- Mover ventana activa al Workspace con Super + Shift + 1..4 -->
+    <keybind key="W-S-1">
+      <action name="SendToDesktop" to="1" follow="yes" />
+    </keybind>
+    <keybind key="W-S-2">
+      <action name="SendToDesktop" to="2" follow="yes" />
+    </keybind>
+    <keybind key="W-S-3">
+      <action name="SendToDesktop" to="3" follow="yes" />
+    </keybind>
+    <keybind key="W-S-4">
+      <action name="SendToDesktop" to="4" follow="yes" />
+    </keybind>
+
+    <!-- Cambiar entre Workspaces con Super + Ctrl + Flechas -->
+    <keybind key="W-C-Left">
+      <action name="GoToDesktop" to="left" wrap="yes" />
+    </keybind>
+    <keybind key="W-C-Right">
+      <action name="GoToDesktop" to="right" wrap="yes" />
+    </keybind>
+
+    <!-- Menú de red (fuzzel): estado, Wi-Fi, nmtui y diagnóstico -->
+    <keybind key="W-n">
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.local/bin/net-menu"'</command></action>
+    </keybind>
+
+    <!-- Menú Bluetooth (terminal): conectados arriba, disponibles debajo -->
+    <keybind key="W-S-n">
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" foot -e "$HOME/.local/bin/bt-menu"'</command></action>
+    </keybind>
+
+    <!-- Restaurar lienzo + posiciones originales y acomodar en tiling -->
+    <keybind key="W-S-v">
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.local/bin/reset-desktop"'</command></action>
+    </keybind>
+    <keybind key="W-m">
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.config/labwc/power-menu.sh"'</command></action>
+    </keybind>
+    <keybind key="XF86AudioRaiseVolume">
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.local/bin/volumen" up 5'</command></action>
+    </keybind>
+    <keybind key="XF86AudioLowerVolume">
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.local/bin/volumen" down 5'</command></action>
+    </keybind>
+    <keybind key="XF86AudioMute">
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.local/bin/volumen" mute'</command></action>
+    </keybind>
+    <keybind key="XF86MonBrightnessUp">
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/brillo" up 5'</command></action>
+    </keybind>
+    <keybind key="XF86MonBrightnessDown">
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/brillo" down 5'</command></action>
+    </keybind>
+    <keybind key="W-b">
+      <action name="Execute">
+        <command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.local/bin/bar-selector"'</command>
+      </action>
+    </keybind>
+    <keybind key="W-S-b">
+      <action name="Execute">
+        <command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.local/bin/fuente-selector"'</command>
+      </action>
+    </keybind>
+    <!-- Centrar la ventana activa con Super + V -->
+    <keybind key="W-v"><action name="AutoPlace" policy="center" /></keybind>
+
+    <!-- Rotar ventanas en el lienzo infinito con Super + X -->
+    <keybind key="W-x"><action name="NextWindowImmediate" workspace="current" output="all" /></keybind>
+    <!-- BEGIN labwc-infinite (no editar: lo gestiona install.sh) -->
+    <!-- Alternar modo infinito: Super + J ; volver al origen: Super + H -->
+    <keybind key="W-j"><action name="Execute" command="sh -c 'exec &quot;$HOME/.local/bin/labwc-infinite&quot; &quot;$@&quot;' poemwc ctl toggle" /></keybind>
+    <keybind key="W-h"><action name="Execute" command="sh -c 'exec &quot;$HOME/.local/bin/labwc-infinite&quot; &quot;$@&quot;' poemwc ctl home" /></keybind>
+    <!-- Teclas virtuales internas (F13-F32) que usa el demonio para mover las ventanas -->
+    <keybind key="F13"><action name="ForEach"><query desktop="current" maximized="none" iconified="no" fullscreen="no" /><then><action name="If"><query tiled="any" /><else><action name="MoveRelative" x="-1" y="0" /></else></action></then></action></keybind>
+    <keybind key="F14"><action name="ForEach"><query desktop="current" maximized="none" iconified="no" fullscreen="no" /><then><action name="If"><query tiled="any" /><else><action name="MoveRelative" x="-4" y="0" /></else></action></then></action></keybind>
+    <keybind key="F15"><action name="ForEach"><query desktop="current" maximized="none" iconified="no" fullscreen="no" /><then><action name="If"><query tiled="any" /><else><action name="MoveRelative" x="-16" y="0" /></else></action></then></action></keybind>
+    <keybind key="F16"><action name="ForEach"><query desktop="current" maximized="none" iconified="no" fullscreen="no" /><then><action name="If"><query tiled="any" /><else><action name="MoveRelative" x="-64" y="0" /></else></action></then></action></keybind>
+    <keybind key="F17"><action name="ForEach"><query desktop="current" maximized="none" iconified="no" fullscreen="no" /><then><action name="If"><query tiled="any" /><else><action name="MoveRelative" x="-256" y="0" /></else></action></then></action></keybind>
+    <keybind key="F18"><action name="ForEach"><query desktop="current" maximized="none" iconified="no" fullscreen="no" /><then><action name="If"><query tiled="any" /><else><action name="MoveRelative" x="1" y="0" /></else></action></then></action></keybind>
+    <keybind key="F19"><action name="ForEach"><query desktop="current" maximized="none" iconified="no" fullscreen="no" /><then><action name="If"><query tiled="any" /><else><action name="MoveRelative" x="4" y="0" /></else></action></then></action></keybind>
+    <keybind key="F20"><action name="ForEach"><query desktop="current" maximized="none" iconified="no" fullscreen="no" /><then><action name="If"><query tiled="any" /><else><action name="MoveRelative" x="16" y="0" /></else></action></then></action></keybind>
+    <keybind key="F21"><action name="ForEach"><query desktop="current" maximized="none" iconified="no" fullscreen="no" /><then><action name="If"><query tiled="any" /><else><action name="MoveRelative" x="64" y="0" /></else></action></then></action></keybind>
+    <keybind key="F22"><action name="ForEach"><query desktop="current" maximized="none" iconified="no" fullscreen="no" /><then><action name="If"><query tiled="any" /><else><action name="MoveRelative" x="256" y="0" /></else></action></then></action></keybind>
+    <keybind key="F23"><action name="ForEach"><query desktop="current" maximized="none" iconified="no" fullscreen="no" /><then><action name="If"><query tiled="any" /><else><action name="MoveRelative" x="0" y="-1" /></else></action></then></action></keybind>
+    <keybind key="F24"><action name="ForEach"><query desktop="current" maximized="none" iconified="no" fullscreen="no" /><then><action name="If"><query tiled="any" /><else><action name="MoveRelative" x="0" y="-4" /></else></action></then></action></keybind>
+    <keybind key="F25"><action name="ForEach"><query desktop="current" maximized="none" iconified="no" fullscreen="no" /><then><action name="If"><query tiled="any" /><else><action name="MoveRelative" x="0" y="-16" /></else></action></then></action></keybind>
+    <keybind key="F26"><action name="ForEach"><query desktop="current" maximized="none" iconified="no" fullscreen="no" /><then><action name="If"><query tiled="any" /><else><action name="MoveRelative" x="0" y="-64" /></else></action></then></action></keybind>
+    <keybind key="F27"><action name="ForEach"><query desktop="current" maximized="none" iconified="no" fullscreen="no" /><then><action name="If"><query tiled="any" /><else><action name="MoveRelative" x="0" y="-256" /></else></action></then></action></keybind>
+    <keybind key="F28"><action name="ForEach"><query desktop="current" maximized="none" iconified="no" fullscreen="no" /><then><action name="If"><query tiled="any" /><else><action name="MoveRelative" x="0" y="1" /></else></action></then></action></keybind>
+    <keybind key="F29"><action name="ForEach"><query desktop="current" maximized="none" iconified="no" fullscreen="no" /><then><action name="If"><query tiled="any" /><else><action name="MoveRelative" x="0" y="4" /></else></action></then></action></keybind>
+    <keybind key="F30"><action name="ForEach"><query desktop="current" maximized="none" iconified="no" fullscreen="no" /><then><action name="If"><query tiled="any" /><else><action name="MoveRelative" x="0" y="16" /></else></action></then></action></keybind>
+    <keybind key="F31"><action name="ForEach"><query desktop="current" maximized="none" iconified="no" fullscreen="no" /><then><action name="If"><query tiled="any" /><else><action name="MoveRelative" x="0" y="64" /></else></action></then></action></keybind>
+    <keybind key="F32"><action name="ForEach"><query desktop="current" maximized="none" iconified="no" fullscreen="no" /><then><action name="If"><query tiled="any" /><else><action name="MoveRelative" x="0" y="256" /></else></action></then></action></keybind>
+    <keybind key="S-F13"><action name="MoveRelative" x="-1" y="0" /></keybind>
+    <keybind key="S-F14"><action name="MoveRelative" x="-4" y="0" /></keybind>
+    <keybind key="S-F15"><action name="MoveRelative" x="-16" y="0" /></keybind>
+    <keybind key="S-F16"><action name="MoveRelative" x="-64" y="0" /></keybind>
+    <keybind key="S-F17"><action name="MoveRelative" x="-256" y="0" /></keybind>
+    <keybind key="S-F18"><action name="MoveRelative" x="1" y="0" /></keybind>
+    <keybind key="S-F19"><action name="MoveRelative" x="4" y="0" /></keybind>
+    <keybind key="S-F20"><action name="MoveRelative" x="16" y="0" /></keybind>
+    <keybind key="S-F21"><action name="MoveRelative" x="64" y="0" /></keybind>
+    <keybind key="S-F22"><action name="MoveRelative" x="256" y="0" /></keybind>
+    <keybind key="S-F23"><action name="MoveRelative" x="0" y="-1" /></keybind>
+    <keybind key="S-F24"><action name="MoveRelative" x="0" y="-4" /></keybind>
+    <keybind key="S-F25"><action name="MoveRelative" x="0" y="-16" /></keybind>
+    <keybind key="S-F26"><action name="MoveRelative" x="0" y="-64" /></keybind>
+    <keybind key="S-F27"><action name="MoveRelative" x="0" y="-256" /></keybind>
+    <keybind key="S-F28"><action name="MoveRelative" x="0" y="1" /></keybind>
+    <keybind key="S-F29"><action name="MoveRelative" x="0" y="4" /></keybind>
+    <keybind key="S-F30"><action name="MoveRelative" x="0" y="16" /></keybind>
+    <keybind key="S-F31"><action name="MoveRelative" x="0" y="64" /></keybind>
+    <keybind key="S-F32"><action name="MoveRelative" x="0" y="256" /></keybind>
+    <keybind key="C-F13"><action name="ResizeRelative" left="-1" /></keybind>
+    <keybind key="C-F14"><action name="ResizeRelative" left="-4" /></keybind>
+    <keybind key="C-F15"><action name="ResizeRelative" left="-16" /></keybind>
+    <keybind key="C-F16"><action name="ResizeRelative" left="-64" /></keybind>
+    <keybind key="C-F17"><action name="ResizeRelative" left="-256" /></keybind>
+    <keybind key="C-F18"><action name="ResizeRelative" right="-1" /></keybind>
+    <keybind key="C-F19"><action name="ResizeRelative" right="-4" /></keybind>
+    <keybind key="C-F20"><action name="ResizeRelative" right="-16" /></keybind>
+    <keybind key="C-F21"><action name="ResizeRelative" right="-64" /></keybind>
+    <keybind key="C-F22"><action name="ResizeRelative" right="-256" /></keybind>
+    <keybind key="C-F23"><action name="ResizeRelative" top="-1" /></keybind>
+    <keybind key="C-F24"><action name="ResizeRelative" top="-4" /></keybind>
+    <keybind key="C-F25"><action name="ResizeRelative" top="-16" /></keybind>
+    <keybind key="C-F26"><action name="ResizeRelative" top="-64" /></keybind>
+    <keybind key="C-F27"><action name="ResizeRelative" top="-256" /></keybind>
+    <keybind key="C-F28"><action name="ResizeRelative" bottom="-1" /></keybind>
+    <keybind key="C-F29"><action name="ResizeRelative" bottom="-4" /></keybind>
+    <keybind key="C-F30"><action name="ResizeRelative" bottom="-16" /></keybind>
+    <keybind key="C-F31"><action name="ResizeRelative" bottom="-64" /></keybind>
+    <keybind key="C-F32"><action name="ResizeRelative" bottom="-256" /></keybind>
+    <!-- Teclas internas de reset y mosaico (las pulsa el demonio) -->
+    <keybind key="F33"><action name="ForEach"><query desktop="current" /><then><action name="UnSnap" /><action name="UnMaximize" /></then></action></keybind>
+    <keybind key="F34"><action name="NextWindowImmediate" workspace="current" output="all" /></keybind>
+    <keybind key="F35"><action name="SnapToEdge" direction="center" /></keybind>
+    <!-- END labwc-infinite -->
+  </keyboard>
+  <mouse>
+    <default />
+    <context name="Frame">
+      <mousebind button="W-Left" action="Drag"><action name="Move" /></mousebind>
+      <mousebind button="W-Right" action="Drag"><action name="Resize" /></mousebind>
+    </context>
+  <!-- BEGIN labwc-infinite (no editar: lo gestiona install.sh) -->
+    <!-- Clic izquierdo sobre el escritorio vacío: avisa al demonio (modo infinito) -->
+    <context name="Desktop">
+      <mousebind button="Left" action="Press"><action name="Execute" command="sh -c 'exec &quot;$HOME/.local/bin/labwc-infinite&quot; &quot;$@&quot;' poemwc ctl desktop-press" /></mousebind>
+    </context>
+  <!-- END labwc-infinite -->
+  </mouse>
+</labwc_config>
+

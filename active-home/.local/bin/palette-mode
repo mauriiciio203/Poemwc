@@ -1,0 +1,143 @@
+#!/bin/sh
+# Poemwc — paleta del sistema: modo (original | vivid) y aplicación a todo.
+#
+#   palette-mode get                 muestra el modo actual
+#   palette-mode set MODO            cambia el modo (sin aplicar)
+#   palette-mode toggle              cambia de modo y aplica al wallpaper actual
+#   palette-mode gen IMAGEN          genera solo los archivos de tema del modo actual
+#   palette-mode apply [IMAGEN]      genera y aplica: waybar, fuzzel, foot (abiertas y nuevas) y labwc
+#   palette-mode menu                selector rápido (fuzzel) con solo original y vivid
+#
+# Ambos modos usan la MISMA paleta de pywal:
+#   original: el fondo va al interior (terminal, barra, menús) y color4 al marco.
+#   vivid:    se intercambian esos roles (lo reparte vivid-extract).
+#
+# Nada de esto mueve ventanas: waybar, fuzzel y las terminales abiertas (palette-live)
+# se actualizan al instante; el borde de labwc se recarga solo cuando el lienzo infinito
+# no está activo (ver tema-aplicar).
+set -eu
+
+bin="$HOME/.local/bin"
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/wal"
+mode_file="$cache/palette-mode"
+wall_file="$cache/poem-wallpaper"
+lock_file="$cache/.palette.lock"
+mkdir -p "$cache"
+
+mode_now() {
+    m=original
+    if [ -r "$mode_file" ]; then
+        read -r m < "$mode_file" || m=original
+    fi
+    case "$m" in
+        vivid) echo vivid ;;
+        *)     echo original ;;
+    esac
+}
+
+set_mode() {
+    case "${1:-}" in
+        original|vivid) printf '%s\n' "$1" > "$mode_file" ;;
+        *) echo "uso: palette-mode set {original|vivid}" >&2; exit 2 ;;
+    esac
+}
+
+# Un solo cambio a la vez: si otro está en curso, espera (reintenta cada segundo).
+# Se usa flock -n en bucle porque BusyBox no siempre trae flock -w.
+take_lock() {
+    exec 9>"$lock_file"
+    command -v flock >/dev/null 2>&1 || return 0
+    i=0
+    until flock -n 9; do
+        i=$((i + 1))
+        [ "$i" -lt 30 ] || { echo "palette-mode: otro cambio sigue en curso" >&2; exit 1; }
+        sleep 1
+    done
+}
+
+# Genera los archivos de tema del modo activo para una imagen.
+# Siempre pywal: vivid parte de su colors.json y solo reparte los roles.
+gen_palette() {
+    img=$1
+    [ -f "$img" ] || { echo "palette-mode: no existe $img" >&2; return 1; }
+    command -v wal >/dev/null 2>&1 || { echo "palette-mode: falta pywal (wal)" >&2; return 1; }
+    wal -n -q -t -e -i "$img" >/dev/null 2>&1 || { echo "palette-mode: pywal falló" >&2; return 1; }
+    if [ "$(mode_now)" = vivid ] && [ -x "$bin/vivid-extract" ]; then
+        if "$bin/vivid-extract" --cache "$cache" >/dev/null 2>&1; then
+            return 0
+        fi
+        echo "palette-mode: vivid falló, se usa original" >&2
+    fi
+    return 0
+}
+
+# Propaga la paleta a los componentes. labwc se recarga solo si es seguro.
+sync_system() {
+    "$bin/apply-colors" || :
+    "$bin/palette-live" || :
+    "$bin/tema-aplicar" --reload || :
+}
+
+current_wallpaper() {
+    img=
+    if [ -r "$wall_file" ]; then
+        read -r img < "$wall_file" || img=
+    fi
+    if [ ! -f "$img" ] && [ -r "$cache/wal" ]; then
+        read -r img < "$cache/wal" || img=
+    fi
+    if [ ! -f "$img" ]; then
+        img=$(find "$HOME/Pictures/Wallpapers" -type f \
+            \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' \) \
+            2>/dev/null | head -n 1) || img=
+    fi
+    printf '%s\n' "$img"
+}
+
+apply_cmd() {
+    img=${1:-}
+    [ -f "$img" ] || img=$(current_wallpaper)
+    [ -f "$img" ] || { echo "palette-mode: no hay wallpaper válido" >&2; exit 1; }
+    take_lock
+    gen_palette "$img"
+    printf '%s\n' "$img" > "$cache/wal"
+    sync_system
+}
+
+menu_cmd() {
+    command -v fuzzel >/dev/null 2>&1 || exit 1
+    case "$(mode_now)" in
+        original) options="vivid
+original" ;;
+        vivid)    options="original
+vivid" ;;
+    esac
+    choice=$(printf '%s\n' "$options" | fuzzel --dmenu --prompt "Paleta > " --lines 2) || exit 0
+    case "$choice" in
+        original|vivid)
+            set_mode "$choice"
+            apply_cmd "$(current_wallpaper)"
+            ;;
+    esac
+}
+
+case "${1:-}" in
+    get)
+        mode_now ;;
+    set)
+        set_mode "${2:-}" ;;
+    toggle)
+        if [ "$(mode_now)" = vivid ]; then set_mode original; else set_mode vivid; fi
+        apply_cmd "$(current_wallpaper)" ;;
+    gen)
+        [ "$#" -ge 2 ] || { echo "uso: palette-mode gen IMAGEN" >&2; exit 2; }
+        take_lock
+        gen_palette "$2" ;;
+    apply)
+        apply_cmd "${2:-}" ;;
+    menu)
+        menu_cmd ;;
+    *)
+        echo "uso: palette-mode {get|set original|vivid|toggle|gen IMAGEN|apply [IMAGEN]|menu}" >&2
+        exit 2 ;;
+esac

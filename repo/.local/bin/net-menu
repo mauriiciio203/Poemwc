@@ -1,0 +1,237 @@
+#!/bin/sh
+# Poemwc — menú de red multi-distro.
+#
+# - Usa fuzzel (o fzf) para el menú y foot para las tareas interactivas.
+# - Detecta NetworkManager y su servicio sin asumir systemd.
+# - Nunca cambia de gestor de red si ya hay una conexión activa, salvo que
+#   el usuario elija explícitamente la opción de forzar.
+# - Optimizado: apertura rápida del menú, escaneo Wi-Fi asíncrono/no bloqueante.
+set -u
+
+PATH="${HOME:-/tmp}/.local/bin:${PATH:-/usr/local/bin:/usr/bin:/bin}"
+SERVICE="$HOME/.local/bin/poem-service"
+SELF=$(CDPATH='' cd -- "$(dirname -- "$0")" 2>/dev/null && pwd)/$(basename -- "$0")
+
+# Sin notificaciones (sistema de notificaciones eliminado)
+notify() { :; }
+
+has() { command -v "$1" >/dev/null 2>&1; }
+
+# Cache para lista Wi-Fi (evita rescaneos innecesarios al abrir menú)
+WIFI_CACHE="$HOME/.cache/net-menu/wifi-list"
+WIFI_CACHE_TTL=30  # segundos
+
+mkdir -p "$(dirname "$WIFI_CACHE")" 2>/dev/null || :
+
+default_route() {
+    if has ip; then
+        ip route 2>/dev/null | grep -q '^default'
+    elif has netstat; then
+        netstat -rn 2>/dev/null | grep -q '^default'
+    elif has route; then
+        route -n get default >/dev/null 2>&1
+    else
+        return 1
+    fi
+}
+
+nm_status() {
+    if [ -x "$SERVICE" ]; then
+        "$SERVICE" status nm >/dev/null 2>&1
+    elif has nmcli; then
+        nmcli -t general status 2>/dev/null | grep -q 'connected'
+    else
+        return 1
+    fi
+}
+
+nm_ensure() {
+    nm_status && return 0
+    if default_route; then
+        printf 'NetworkManager no está activo: hay una conexión activa con otro gestor; no se inicia para no cortarla.\n' >&2
+        return 1
+    fi
+    if [ -x "$SERVICE" ]; then
+        "$SERVICE" ensure nm >/dev/null 2>&1 && return 0
+    fi
+    printf 'NetworkManager: no se pudo iniciar el servicio. Revisa el instalador o tu init.\n' >&2
+    return 1
+}
+
+terminal() {
+    # $1: comando shell. Mantiene la ventana abierta para leer el resultado.
+    cmd=$1
+    if has foot; then
+        foot -e sh -c "$cmd; printf '\nPulsa Enter para cerrar...'; read -r _" >/dev/null 2>&1 &
+    elif has xterm; then
+        xterm -e sh -c "$cmd; printf '\nPulsa Enter para cerrar...'; read -r _" >/dev/null 2>&1 &
+    elif has alacritty; then
+        alacritty -e sh -c "$cmd; printf '\nPulsa Enter para cerrar...'; read -r _" >/dev/null 2>&1 &
+    else
+        notify "Red" "No hay terminal gráfica (foot/xterm) para mostrar el resultado."
+    fi
+}
+
+status_text() {
+    if nm_status && has nmcli; then
+        nmcli -t -f GENERAL.STATE,GENERAL.CONNECTIVITY,DEVICE general status 2>/dev/null
+        printf '\n'
+        nmcli device status 2>/dev/null
+    elif has nmcli; then
+        printf 'NetworkManager: inactivo\n\n'
+        nmcli device status 2>/dev/null || :
+    fi
+    printf '\nInterfaces:\n'
+    if has ip; then ip -br addr 2>/dev/null; ip route 2>/dev/null; else ifconfig -a 2>/dev/null; netstat -rn 2>/dev/null; fi
+}
+
+# Obtener lista Wi-Fi: usa cache si es reciente, sino rescan en background
+get_wifi_list() {
+    # Verificar cache
+    if [ -f "$WIFI_CACHE" ]; then
+        cache_age=$(($(date +%s) - $(stat -c %Y "$WIFI_CACHE" 2>/dev/null || echo 0)))
+        if [ "$cache_age" -lt "$WIFI_CACHE_TTL" ]; then
+            cat "$WIFI_CACHE"
+            return 0
+        fi
+    fi
+    # Cache expirado o no existe: generar lista actual (puede ser lento la primera vez)
+    nmcli -t -f SSID,SECURITY,SIGNAL device wifi list 2>/dev/null | \
+        sed '/^$/d;/^--$/d' | \
+        awk -F: '!seen[$1]++ {print $1 " (" $2 ") [" $3 "%]"}' | \
+        sort | tee "$WIFI_CACHE"
+}
+
+# Trigger rescan asíncrono (no bloquea)
+trigger_wifi_rescan() {
+    nmcli device wifi rescan 2>/dev/null || :
+    # Actualizar cache en background después de un breve delay
+    (sleep 2 && get_wifi_list >/dev/null 2>&1) &
+}
+
+wifi_scan_and_connect() {
+    nm_ensure || return 1
+    has nmcli || { printf 'nmcli no está instalado.\n' >&2; return 1; }
+    
+    # Obtener lista (cache o fresca)
+    list=$(get_wifi_list)
+    
+    # Si lista vacía, trigger rescan y esperar un poco
+    if [ -z "$list" ]; then
+        printf 'Escaneando redes...\n'
+        trigger_wifi_rescan
+        sleep 1
+        list=$(get_wifi_list)
+    fi
+    
+    [ -n "$list" ] || { printf 'No se detectaron redes. Activa el Wi-Fi o acerca el equipo al router.\n' >&2; return 1; }
+    
+    if has fuzzel; then
+        ssid_line=$(printf '%s\n' "$list" | fuzzel --dmenu --prompt "Wi-Fi > " --lines 15)
+    elif has fzf; then
+        ssid_line=$(printf '%s\n' "$list" | fzf --prompt "Wi-Fi > ")
+    else
+        printf 'Instala fuzzel o fzf para elegir la red.\n' >&2
+        return 1
+    fi
+    [ -n "${ssid_line:-}" ] || return 0
+    ssid=$(printf '%s\n' "$ssid_line" | sed 's/ (.*//')
+    # Trigger rescan para próxima vez
+    trigger_wifi_rescan
+    # Usar --ask para que nmcli maneje automáticamente todos los tipos de seguridad
+    terminal "nmcli --ask device wifi connect \"$ssid\""
+}
+
+menu() {
+    if has fuzzel; then
+        printf '%s\n' "$1" | fuzzel --dmenu --prompt "Red > " --lines 12
+    elif has fzf; then
+        printf '%s\n' "$1" | fzf --prompt "Red > "
+    else
+        printf '%s\n' "$1" >&2
+        printf 'Selecciona una opción: ' >&2
+        read -r n
+        printf '%s\n' "$1" | sed -n "${n}p"
+    fi
+}
+
+case "${1:-}" in
+    --status)
+        status_text
+        exit 0 ;;
+    --diag)
+        printf '== nmcli ==\n'
+        if has nmcli; then nmcli general status 2>/dev/null; nmcli device status 2>/dev/null; else printf 'nmcli no instalado (usa nmtui)\n'; fi
+        printf '\n== servicio ==\n'
+        "$SERVICE" status nm 2>/dev/null || :
+        printf '\n== estado ==\n'
+        status_text
+        exit 0 ;;
+esac
+
+# Obtener estado rápido para mostrar en menú (no bloqueante)
+state=off
+nm_status && state=on
+if has nmcli; then
+    ssid=$(nmcli -t -f ACTIVE,SSID device wifi 2>/dev/null | awk -F: '$1=="yes"{print $2; exit}')
+    [ -n "${ssid:-}" ] || ssid=$(nmcli -t -f NAME,TYPE connection show --active 2>/dev/null | awk -F: '$2=="802-11-wireless"{print $1; exit}')
+    wifi_radio=$(nmcli radio wifi 2>/dev/null || echo disabled)
+    [ "$wifi_radio" = enabled ] && wifi_state="activado" || wifi_state="desactivado"
+else
+    ssid=
+    wifi_state="desactivado"
+fi
+[ -n "${ssid:-}" ] || ssid="sin Wi-Fi activo"
+
+# Pre-trigger rescan en background para que la lista esté lista cuando el usuario elija "escanear"
+trigger_wifi_rescan
+
+options="Estado de la red"
+has nmcli && options="$options
+Wi-Fi: escanear y conectar"
+options="$options
+Abrir nmtui"
+has nmcli && options="$options
+Activar/desactivar Wi-Fi ($wifi_state)"
+has nmtui && options="$options
+Editor de conexiones"
+options="$options
+Diagnóstico"
+has nmcli && options="$options
+Reiniciar NetworkManager (puede cortar la conexión)"
+
+choice=$(menu "$options")
+[ -n "${choice:-}" ] || exit 0
+
+case "$choice" in
+    "Estado de la red")
+        terminal "$SELF --status" ;;
+    "Wi-Fi: escanear y conectar")
+        wifi_scan_and_connect ;;
+    "Abrir nmtui")
+        if nm_ensure && has nmtui; then
+            terminal "nmtui"
+        else
+            printf 'nmtui no está disponible o NetworkManager no se pudo iniciar.\n' >&2
+        fi ;;
+    "Activar/desactivar Wi-Fi"*)
+        if ! nm_ensure || ! has nmcli; then
+            printf 'NetworkManager no está activo.\n' >&2
+        else
+            radio=$(nmcli radio wifi 2>/dev/null || echo disabled)
+            if [ "$radio" = enabled ]; then
+                nmcli radio wifi off && printf 'Wi-Fi desactivado.\n'
+            else
+                nmcli radio wifi on && printf 'Wi-Fi activado.\n'
+            fi
+        fi ;;
+    "Editor de conexiones")
+        if nm_ensure && has nmtui; then terminal "nmtui-edit"; else printf 'nmtui no está disponible.\n' >&2; fi ;;
+    "Diagnóstico")
+        terminal "$SELF --diag" ;;
+    "Reiniciar NetworkManager (puede cortar la conexión)")
+        if has nmcli; then
+            "$SERVICE" restart nm >/dev/null 2>&1 && printf 'NetworkManager reiniciado.\n' || printf 'No se pudo reiniciar NetworkManager.\n' >&2
+        fi ;;
+esac
+

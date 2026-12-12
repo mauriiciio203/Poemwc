@@ -10,7 +10,7 @@ file="${XDG_DATA_HOME:-$HOME/.local/share}/poemwc/poem.txt"
 
 if [ ! -f "$file" ]; then
     command -v notify-send >/dev/null 2>&1 &&
-        notify-send -a 'Poema' 'No se encontró el poema' 'Ejecuta install.sh para instalarlo.' >/dev/null 2>&1 || :
+        notify-send -a 'Poema' -r 1007 'No se encontró el poema' 'Ejecuta install.sh para instalarlo.' >/dev/null 2>&1 || :
     exit 1
 fi
 

@@ -17,7 +17,7 @@ pub struct Config {
     pub inertia_tau_ms: f64,
     /// Botones del ratón que arrastran: left, middle, right.
     pub mouse_buttons: Vec<u16>,
-    /// notify-send al activar/desactivar el modo infinito.
+    /// Log al activar/desactivar el modo infinito (stderr).
     pub notify: bool,
     /// Intervalo de actualización (ms) mientras hay movimiento.
     pub tick_ms: u64,
@@ -129,7 +129,7 @@ inertia_tau_ms = 220
 # Botones del ratón que arrastran el escritorio: left, middle, right
 mouse_buttons = left
 
-# Aviso con notify-send al activar/desactivar el modo infinito.
+# Log en stderr al activar/desactivar el modo infinito.
 notify = true
 # Intervalo de actualización en ms mientras hay movimiento (2-50).
 tick_ms = 8

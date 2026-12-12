@@ -1,0 +1,3 @@
+#!/bin/sh
+# Poemwc — selector rápido de paleta (original | vivid). Lógica en palette-mode.
+exec "$HOME/.local/bin/palette-mode" menu

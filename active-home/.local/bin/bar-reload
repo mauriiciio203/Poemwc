@@ -1,0 +1,40 @@
+#!/bin/sh
+set -u
+if [ -z "${XDG_RUNTIME_DIR:-}" ] || [ -z "${WAYLAND_DISPLAY:-}" ]; then
+    exec "$HOME/.local/bin/bar-aplicar"
+fi
+cfgb="${XDG_CONFIG_HOME:-$HOME/.config}/waybar"
+mode=larga
+[ ! -f "$cfgb/estado" ] || read -r mode < "$cfgb/estado" || :
+case "$mode" in
+    pequena|pequeña|small) mode=pequena;;
+    oculta|off|none|ocultar) exit 0;;
+    *) mode=larga;;
+esac
+cfg="$cfgb/$mode/config.jsonc"
+style="$cfgb/$mode/style.css"
+[ -f "$style" ] || exec "$HOME/.local/bin/bar-aplicar"
+
+state="$XDG_RUNTIME_DIR/poemwc-${WAYLAND_DISPLAY##*/}"
+pidfile="$state/waybar.pid"
+pid=
+if [ -r "$pidfile" ]; then
+    IFS=' ' read -r p b < "$pidfile" || :
+    case "$p" in ''|*[!0-9]*) ;; *)
+        if [ -z "${b:-}" ] || [ "$(awk '{print $22}' "/proc/$p/stat" 2>/dev/null || :)" = "$b" ]; then
+            pid=$p
+        fi ;;
+    esac
+fi
+[ -n "$pid" ] || pid=$(pgrep -x waybar 2>/dev/null | head -n1 || :)
+# Nunca reiniciar waybar: solo recargar CSS vía reload_style_on_change.
+# Si waybar no está corriendo, bar-aplicar lo iniciará en la próxima sesión.
+[ -n "$pid" ] || exit 0
+grep -q '"reload_style_on_change"[[:space:]]*:[[:space:]]*true' "$cfg" 2>/dev/null || exit 0
+
+tmp=$(mktemp "$style.XXXXXX") || exit 1
+trap 'rm -f "$tmp"' EXIT
+cat "$style" > "$tmp" || exit 1
+mv -f "$tmp" "$style" || exit 1
+trap - EXIT HUP INT TERM
+

@@ -1,26 +1,16 @@
 #!/bin/sh
+# wal-waybar — actualiza colors.css de Waybar y recarga Waybar (CSS live reload)
+# No toca labwc (sin SIGHUP). Para forzar reload de labwc usa: tema-aplicar --reload
 set -u
-src="$HOME/.cache/wal/colors-waybar.css"
-dest="$HOME/.config/waybar/colors.css"
+src="${XDG_CACHE_HOME:-$HOME/.cache}/wal/colors-waybar.css"
+dest="${XDG_CONFIG_HOME:-$HOME/.config}/waybar/colors.css"
 if [ -s "$src" ] && ! cmp -s "$src" "$dest"; then
     tmp=$(mktemp "$dest.XXXXXX") || exit 1
     trap 'rm -f "$tmp"' EXIT
     cat "$src" > "$tmp"
     mv -f "$tmp" "$dest"
 fi
-# El mismo pywal alimenta bordes de labwc y barra; se aplica en vivo sin
-# reconfigurar geometrías (SIGHUP no recoloca ventanas flotantes).
-[ ! -x "$HOME/.local/bin/tema-aplicar" ] || {
-    if [ "${1:-}" = --no-reload ]; then
-        "$HOME/.local/bin/tema-aplicar" --no-reload || :
-    else
-        "$HOME/.local/bin/tema-aplicar" || :
-    fi
-}
-[ "${1:-}" != --no-reload ] || exit 0
-if [ "${1:-}" = --no-exec ]; then
-    "$HOME/.local/bin/bar-reload"
-else
-    exec "$HOME/.local/bin/bar-reload"
-fi
+
+# Solo recarga Waybar (CSS live reload via reload_style_on_change: true)
+exec "$HOME/.local/bin/bar-reload"
 

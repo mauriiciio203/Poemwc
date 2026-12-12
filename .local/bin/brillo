@@ -17,7 +17,8 @@ action=${1:-get}
 step=${2:-5}
 
 has() { command -v "$1" >/dev/null 2>&1; }
-notify() { has notify-send && notify-send -a "Brillo" -t 1200 "$@" >/dev/null 2>&1 || :; }
+# ID fijo para notificaciones de brillo (reemplaza la anterior en lugar de apilar)
+notify() { has notify-send && notify-send -a "Brillo" -r 1001 -t 1200 "$@" >/dev/null 2>&1 || :; }
 
 # Ejecuta con privilegios solo si ya están disponibles sin contraseña.
 priv_n() {

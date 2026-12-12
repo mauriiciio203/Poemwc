@@ -55,6 +55,16 @@
       <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" foot -e "$HOME/.config/labwc/wallpaper-selector.sh"'</command></action>
     </keybind>
 
+    <!-- Menú de modo de paleta (original/vivid/inverted) con Super + P -->
+    <keybind key="W-p">
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.local/bin/palette-menu"'</command></action>
+    </keybind>
+
+    <!-- Captura de pantalla con Super + Shift + S -->
+    <keybind key="W-S-s">
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.config/labwc/screenshot-menu.sh"'</command></action>
+    </keybind>
+
     <!-- Cambiar entre Workspaces con Super + 1, 2, 3, 4 -->
     <keybind key="W-1">
       <action name="GoToDesktop" to="1" />
@@ -109,13 +119,13 @@
       <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.config/labwc/power-menu.sh"'</command></action>
     </keybind>
     <keybind key="XF86AudioRaiseVolume">
-      <action name="Execute" command="wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%+" />
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.local/bin/volumen" up 5'</command></action>
     </keybind>
     <keybind key="XF86AudioLowerVolume">
-      <action name="Execute" command="wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-" />
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.local/bin/volumen" down 5'</command></action>
     </keybind>
     <keybind key="XF86AudioMute">
-      <action name="Execute" command="wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle" />
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.local/bin/volumen" mute'</command></action>
     </keybind>
     <keybind key="XF86MonBrightnessUp">
       <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/brillo" up 5'</command></action>

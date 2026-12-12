@@ -1,0 +1,43 @@
+# Mako notification daemon — estilo Fuzzel (esquinas rectas, colores pywal)
+# Se regenera parcialmente por wal-waybar al cambiar wallpaper.
+
+# Opciones globales (sin encabezado de sección)
+anchor=top-right
+margin=12
+max-visible=5
+layer=overlay
+width=360
+height=100
+border-radius=0
+border-size=2
+font=EB Garamond:size=10
+format="<b>%a</b>\n%s\n%b"
+default-timeout=3000
+ignore-timeout=true
+markup=true
+actions=true
+history=true
+icons=true
+progress-color=#3a3c3bff
+# Agrupar por appname y reemplazar notificaciones con mismo ID (-r en notify-send)
+group-by=appname
+max-visible-per-group=1
+
+# Criterios de urgencia (coinciden notificaciones y aplican estilo)
+[urgency=low]
+background-color=#0d0d0dff
+text-color=#bebebeff
+border-color=#3b3d3cff
+default-timeout=2000
+
+[urgency=normal]
+background-color=#0d0d0dff
+text-color=#bebebeff
+border-color=#515151ff
+default-timeout=3000
+
+[urgency=critical]
+background-color=#0d0d0dff
+text-color=#bebebeff
+border-color=#e64553ff
+default-timeout=5000

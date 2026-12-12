@@ -97,7 +97,7 @@ struct Shared {
 impl Shared {
     fn new(cfg: Config, state_file: PathBuf) -> Shared {
         let now = Instant::now();
-        Shared {
+        let mut s = Shared {
             cfg,
             super_down: false,
             infinite: false,
@@ -119,7 +119,9 @@ impl Shared {
             cursor_valid: false,
             out_size: (0.0, 0.0),
             watchers: Vec::new(),
-        }
+        };
+        s.load_state();
+        s
     }
 
     fn coords_line(&self) -> String {
@@ -238,6 +240,7 @@ impl Shared {
                 self.offset.0 += ix as i64;
                 self.offset.1 += iy as i64;
                 self.broadcast_coords();
+                self.save_state();
             }
             Err(e) => {
                 eprintln!("labwc-infinite: error enviando teclas: {e}");
@@ -268,19 +271,28 @@ impl Shared {
         }
         self.infinite = on;
         self.desk_armed = false;
-        let _ = std::fs::write(&self.state_file, if on { "on\n" } else { "off\n" });
+        self.save_state();
         if self.cfg.notify {
             let msg = if on { "Escritorio infinito: ACTIVADO" } else { "Escritorio infinito: desactivado" };
-            if let Ok(mut child) = std::process::Command::new("notify-send")
-                .args(["-a", "labwc-infinite", "-u", "low", "-t", "1500", msg])
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn()
-            {
-                std::thread::spawn(move || {
-                    let _ = child.wait();
-                });
+            eprintln!("labwc-infinite: {}", msg);
+        }
+    }
+
+    fn save_state(&self) {
+        let content = format!("{} {} {}\n", if self.infinite { "on" } else { "off" }, self.offset.0, self.offset.1);
+        let _ = std::fs::write(&self.state_file, content);
+    }
+
+    fn load_state(&mut self) {
+        if let Ok(content) = std::fs::read_to_string(&self.state_file) {
+            let parts: Vec<&str> = content.split_whitespace().collect();
+            if parts.len() >= 3 {
+                self.infinite = parts[0] == "on";
+                if let (Ok(x), Ok(y)) = (parts[1].parse::<i64>(), parts[2].parse::<i64>()) {
+                    self.offset = (x, y);
+                }
+            } else if parts.len() == 1 {
+                self.infinite = parts[0] == "on";
             }
         }
     }
@@ -487,17 +499,7 @@ fn notify(cfg: &Config, msg: &str) {
     if !cfg.notify {
         return;
     }
-    if let Ok(mut child) = std::process::Command::new("notify-send")
-        .args(["-a", "labwc-infinite", "-u", "low", "-t", "2000", msg])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-    {
-        std::thread::spawn(move || {
-            let _ = child.wait();
-        });
-    }
+    eprintln!("labwc-infinite: {}", msg);
 }
 
 /// Restaura el lienzo y acomoda las ventanas del escritorio actual en tiling.
@@ -875,6 +877,7 @@ fn handle_ctl(line: &str, devs: &[Dev], sh: &mut Shared) -> String {
         }
         Some("home") => {
             sh.home();
+            sh.save_state();
             "ok".into()
         }
         Some("reset") => {
@@ -891,6 +894,7 @@ fn handle_ctl(line: &str, devs: &[Dev], sh: &mut Shared) -> String {
             sh.touch_active = false;
             sh.vel = (0.0, 0.0);
             sh.broadcast_coords();
+            sh.save_state();
             let cfg = sh.cfg.clone();
             std::thread::spawn(move || reset_desktop(cfg, offset));
             "reset=tiling".into()
@@ -902,10 +906,22 @@ fn handle_ctl(line: &str, devs: &[Dev], sh: &mut Shared) -> String {
             match (dx, dy) {
                 (Some(x), Some(y)) if x.is_finite() && y.is_finite() => {
                     sh.add_pan(x, y, false);
+                    sh.save_state();
                     "ok".into()
                 }
                 _ => "error: uso: pan DX DY".into(),
             }
+        }
+        Some("sync") => {
+            sh.offset = (0, 0);
+            sh.pending = (0.0, 0.0);
+            sh.inertia = None;
+            sh.anim = None;
+            sh.touch_active = false;
+            sh.vel = (0.0, 0.0);
+            sh.broadcast_coords();
+            sh.save_state();
+            "ok".into()
         }
         Some("desktop-press") => {
             // labwc avisa de que se pulsó el botón sobre el escritorio vacío.
@@ -972,7 +988,6 @@ pub fn run(cfg: Config) -> Result<(), String> {
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
 
     let state_file = sock.with_file_name("labwc-infinite.state");
-    let _ = std::fs::write(&state_file, "off\n");
 
     let now = Instant::now();
     let mut sh = Shared::new(cfg, state_file);
@@ -1113,7 +1128,7 @@ pub fn run(cfg: Config) -> Result<(), String> {
         }
     }
     let _ = std::fs::remove_file(&sock);
-    let _ = std::fs::remove_file(&sh.state_file);
+    // No borramos sh.state_file: persistir offset del lienzo entre reinicios del demonio
     Ok(())
 }
 

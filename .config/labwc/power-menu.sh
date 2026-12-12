@@ -21,9 +21,7 @@ ejecutar_energia() {
         exit 0
     fi
 
-    if command -v notify-send >/dev/null 2>&1; then
-        notify-send "Menú de Energía" "Sin permisos para '$accion'. Configura sudo/doas NOPASSWD o elogind."
-    fi
+    printf 'Sin permisos para %s. Configura sudo/doas NOPASSWD o elogind.\n' "$accion" >&2
 }
 
 case "$opcion" in

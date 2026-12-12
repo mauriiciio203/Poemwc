@@ -16,7 +16,6 @@ El demonio observa eventos evdev y genera `F13–F32` por Wayland, enlazadas a `
 **Comandos ctl:**
 - `toggle|on|off` — modo infinito
 - `home` — volver al origen con animación
-- `home-instant` — volver al origen instantáneo (devuelve offset previo), usado por wallpaper-selector
 - `reset` — restaurar + tiling dinámico (todas las ventanas, sin límite)
 - `pan DX DY` — desplazar offset manual
 - `status` — estado del demonio

@@ -10,7 +10,7 @@
         "custom/user",
         "custom/coords",
         "clock",
-        "custom/ws"
+        "ext/workspaces"
     ],
     "modules-right": [],
     "name": "larga",

@@ -1,0 +1,100 @@
+#!/bin/sh
+# Poemwc — rota a la siguiente ventana y centra el lienzo en ella si está fuera de vista.
+# Se usa en Super+X (W-x) en rc.xml.
+set -u
+
+bin="$HOME/.local/bin"
+infinite_ctl="$bin/labwc-infinite"
+
+# 1. Pedir a labwc que rote a la siguiente ventana (NextWindowImmediate)
+# Usamos el atajo virtual F34 que ya está enlazado en rc.xml a NextWindowImmediate.
+# O bien, usamos la acción directa de labwc a través de ydotool/wtype si estuviera disponible.
+# Como labwc no expone IPC para esto, usamos ydotool para simular la tecla F34
+# que el demonio de labwc-infinite mapea a NextWindowImmediate.
+if command -v ydotool >/dev/null 2>&1; then
+    # ydotool key F34 (código 183 = F34 en evdev)
+    ydotool key 183:1 183:0 2>/dev/null || :
+elif command -v wtype >/dev/null 2>&1; then
+    wtype -k F34 2>/dev/null || :
+else
+    # Fallback: usar la acción de labwc directamente si se puede
+    # (esto requiere que el foco esté en labwc, lo cual es el caso al pulsar Super+X)
+    # No hay forma directa sin ydotool/wtype, así que intentamos con el demonio
+    :
+fi
+
+# Pequeña pausa para que labwc procese el cambio de foco
+sleep 0.08
+
+# 2. Obtener la ventana activa y su geometría vía foreign-toplevel (labwc-infinite ctl windows)
+if [ -x "$infinite_ctl" ] && [ -n "${XDG_RUNTIME_DIR:-}" ]; then
+    windows=$("$infinite_ctl" ctl windows 2>/dev/null)
+    if [ -n "$windows" ] && [ "$windows" != "sin ventanas" ]; then
+        # El output de `ctl windows` lista las ventanas. La activa tiene un marcador.
+        # Formato típico: "ID titulo app_id output x y w w h [activa]"
+        # Parseamos la línea que contiene "activa" o la primera si no hay marcador.
+        active_line=$(printf '%s\n' "$windows" | grep -E '(activa|focused|active)' | head -n1)
+        if [ -z "$active_line" ]; then
+            active_line=$(printf '%s\n' "$windows" | head -n1)
+        fi
+        # Extraer coordenadas: asumimos formato "ID ... x y w h"
+        # Usamos awk para obtener x, y, width, height
+        coords=$(printf '%s\n' "$active_line" | awk '{for(i=1;i<=NF;i++) if($i ~ /^[0-9]+$/ && $(i+1) ~ /^[0-9]+$/ && $(i+2) ~ /^[0-9]+$/ && $(i+3) ~ /^[0-9]+$/) {print $(i), $(i+1), $(i+2), $(i+3); exit}}')
+        if [ -n "$coords" ]; then
+            set -- $coords
+            win_x=$1
+            win_y=$2
+            win_w=$3
+            win_h=$4
+
+            # 3. Obtener offset actual del lienzo
+            canvas_line=$("$infinite_ctl" ctl coords 2>/dev/null)
+            # Formato: [xN yM]
+            canvas_x=$(printf '%s\n' "$canvas_line" | sed -n 's/.*\[x\([-0-9]*\) y.*/\1/p')
+            canvas_y=$(printf '%s\n' "$canvas_line" | sed -n 's/.*y\([-0-9]*\)\].*/\1/p')
+
+            if [ -n "$canvas_x" ] && [ -n "$canvas_y" ]; then
+                # 4. Obtener geometría de la salida (pantalla)
+                # Usamos wlr-randr o asumimos 1920x1080 como fallback
+                out_geom=$(wlr-randr --json 2>/dev/null | grep -A 10 '"focused": true' | head -15)
+                if [ -n "$out_geom" ]; then
+                    out_x=$(printf '%s\n' "$out_geom" | grep -o '"x": [0-9-]*' | head -1 | cut -d' ' -f2)
+                    out_y=$(printf '%s\n' "$out_geom" | grep -o '"y": [0-9-]*' | head -1 | cut -d' ' -f2)
+                    out_w=$(printf '%s\n' "$out_geom" | grep -o '"width": [0-9]*' | head -1 | cut -d' ' -f2)
+                    out_h=$(printf '%s\n' "$out_geom" | grep -o '"height": [0-9]*' | head -1 | cut -d' ' -f2)
+                else
+                    out_x=0
+                    out_y=0
+                    out_w=1920
+                    out_h=1080
+                fi
+
+                # Área visible del lienzo (considerando el offset)
+                # La ventana está en coordenadas del lienzo; el área visible es canvas_offset + screen
+                vis_x=$(( -canvas_x ))
+                vis_y=$(( -canvas_y ))
+                vis_w=$out_w
+                vis_h=$out_h
+
+                # Centro de la ventana
+                win_cx=$(( win_x + win_w / 2 ))
+                win_cy=$(( win_y + win_h / 2 ))
+
+                # Centro del área visible
+                vis_cx=$(( vis_x + vis_w / 2 ))
+                vis_cy=$(( vis_y + vis_h / 2 ))
+
+                # Desplazamiento necesario para centrar la ventana
+                dx=$(( win_cx - vis_cx ))
+                dy=$(( win_cy - vis_cy ))
+
+                # Solo mover si la ventana está fuera del área visible (con margen)
+                margin=50
+                if [ $dx -lt -$margin ] || [ $dx -gt $margin ] || [ $dy -lt -$margin ] || [ $dy -gt $margin ]; then
+                    "$infinite_ctl" ctl pan "$dx" "$dy" >/dev/null 2>&1 || :
+                fi
+            fi
+        fi
+    fi
+fi
+exit 0

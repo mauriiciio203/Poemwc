@@ -36,6 +36,9 @@ fi
 "$HOME/.config/labwc/wallpaper-selector.sh" --restore
 "$bin/wal-waybar" --no-reload
 "$bin/poem-exec" "$bin/bar-aplicar"
+
+"$bin/tema-aplicar" --pending || :
+
 # BEGIN labwc-infinite
 if [ -x "$bin/labwc-infinite" ] && [ -n "${XDG_RUNTIME_DIR:-}" ]; then
     "$bin/poem-exec" "$bin/labwc-infinite" daemon > "$XDG_RUNTIME_DIR/labwc-infinite.log" 2>&1 &

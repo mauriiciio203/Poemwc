@@ -16,10 +16,12 @@
     "clock": {
         "format": "{:%H:%M}"
     },
-    "custom/ws": {
-        "exec": "echo 'I II III IV'",
-        "interval": "once",
-        "on-click": "ydotool key 2:1 2:0 2>/dev/null || true"
+    "ext/workspaces": {
+        "format": "{name}",
+        "sort-by-name": true,
+        "all-outputs": true,
+        "disable-scroll": true,
+        "on-click": "activate"
     }
 }
 

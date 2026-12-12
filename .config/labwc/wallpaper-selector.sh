@@ -1,46 +1,41 @@
 #!/bin/sh
+# Poemwc — selector de wallpaper (fzf dentro de foot, Super + W).
+#
+#   wallpaper-selector.sh                    elige con fzf
+#   wallpaper-selector.sh --set IMAGEN [--reapply]
+#   wallpaper-selector.sh --restore          (inicio de sesión) solo restaura el fondo
+#   wallpaper-selector.sh --palette-only IMAGEN
+#
+# La paleta la genera palette-mode según el modo activo (original | vivid).
 set -eu
 bin="$HOME/.local/bin"
-cache="$HOME/.cache/wal"
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/wal"
 dir="$HOME/Pictures/Wallpapers"
-apply() { "$bin/poem-process" swaybg -i "$1" -m fill; }
 
-# Obtiene el offset actual del lienzo infinito (formato: [xN yM])
-get_canvas_offset() {
-    [ -x "$bin/labwc-infinite" ] || return 1
-    "$bin/labwc-infinite" ctl coords 2>/dev/null | sed -n 's/^\[x\([-0-9]*\) y\([-0-9]*\)\].*/\1 \2/p'
-}
+apply_bg() { "$bin/poem-process" swaybg -i "$1" -m fill; }
 
-# Restaura el offset del lienzo infinito desplazando la diferencia
-restore_canvas_offset() {
-    target_x=$1
-    target_y=$2
-    [ -x "$bin/labwc-infinite" ] || return 0
-    current=$(get_canvas_offset) || return 0
-    [ -n "$current" ] || return 0
-    cur_x=${current%% *}
-    cur_y=${current##* }
-    dx=$((target_x - cur_x))
-    dy=$((target_y - cur_y))
-    [ "$dx" -eq 0 ] && [ "$dy" -eq 0 ] && return 0
-    "$bin/labwc-infinite" ctl pan "$dx" "$dy" >/dev/null 2>&1 || :
-}
-
-# Al iniciar sesión solo se restaura el fondo. No se ejecuta pywal ni se
-# recarga labwc: así ninguna ventana flotante cambia de posición.
+# Al iniciar sesión solo se restaura el fondo: no se genera paleta ni se recarga labwc.
 if [ "${1:-}" = --restore ]; then
     image=
-    [ ! -r "$cache/poem-wallpaper" ] || read -r image < "$cache/poem-wallpaper" || :
+    if [ -r "$cache/poem-wallpaper" ]; then read -r image < "$cache/poem-wallpaper" || :; fi
     if [ ! -f "$image" ] && [ -r "$cache/wal" ]; then read -r image < "$cache/wal" || :; fi
     [ -f "$image" ] || image="$dir/wallhaven-21j38m_1366x768.png"
-    [ ! -f "$image" ] || apply "$image"
+    [ ! -f "$image" ] || apply_bg "$image"
     exit 0
 fi
 
+# Solo regenera los archivos de tema del modo activo (sin fondo, barra ni ventanas).
+if [ "${1:-}" = --palette-only ]; then
+    [ "$#" -ge 2 ] || { echo "uso: $0 --palette-only IMAGEN" >&2; exit 2; }
+    exec "$bin/palette-mode" gen "$2"
+fi
+
 mkdir -p "$dir" "$cache"
+reapply=no
 if [ "${1:-}" = --set ]; then
-    [ "$#" -ge 2 ] || { echo "uso: $0 --set IMAGEN" >&2; exit 2; }
+    [ "$#" -ge 2 ] || { echo "uso: $0 --set IMAGEN [--reapply]" >&2; exit 2; }
     image=$2
+    [ "${3:-}" = --reapply ] && reapply=yes
 else
     image=$(find "$dir" -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' \) |
         fzf --prompt="Wallpaper > " --preview="$bin/wallpaper-preview {}" \
@@ -50,36 +45,13 @@ fi
 export PATH="$bin:$PATH"
 
 prev=
-[ ! -r "$cache/poem-wallpaper" ] || read -r prev < "$cache/poem-wallpaper" || :
-[ "$image" != "$prev" ] || exit 0
+if [ -r "$cache/poem-wallpaper" ]; then read -r prev < "$cache/poem-wallpaper" || :; fi
+[ "$image" != "$prev" ] || [ "$reapply" = yes ] || exit 0
 printf '%s\n' "$image" > "$cache/poem-wallpaper"
 
-# Guardar offset del lienzo antes de cambiar el fondo (evita desplazamiento de ventanas)
-canvas_offset=$(get_canvas_offset) || canvas_offset=""
+# 1. Fondo: cambio inmediato, sin tocar labwc ni la barra.
+apply_bg "$image"
 
-# El fondo se aplica primero: cambio inmediato y sin tocar labwc/Waybar.
-apply "$image"
-
-if command -v wal >/dev/null 2>&1; then
-    wal -n -q -t -e -i "$image" || :
-    if [ -s "$cache/colors-fuzzel.ini" ]; then
-        # Conserva la fuente y la geometría; reemplaza solo [colors].
-        f="$HOME/.config/fuzzel/fuzzel.ini"
-        if [ -f "$f" ]; then
-            tmp=$(mktemp "$f.XXXXXX")
-            trap 'rm -f "$tmp"' EXIT
-            awk '/^\[colors\]/{exit} {print}' "$f" > "$tmp"
-            sed -n '/^\[colors\]/,$p' "$cache/colors-fuzzel.ini" >> "$tmp"
-            mv -f "$tmp" "$f"
-            trap - EXIT
-        fi
-    fi
-fi
-
-# wal-waybar actualiza Waybar y tema-aplicar recarga los bordes de labwc con
-# SIGHUP. Restauramos el offset del lienzo después para evitar que las ventanas
-# cambien de posición en el lienzo infinito.
-"$bin/wal-waybar" --no-exec
-[ -n "$canvas_offset" ] && restore_canvas_offset ${canvas_offset}
+# 2. Paleta del modo activo y propagación (waybar, fuzzel, foot y borde de labwc).
+"$bin/palette-mode" apply "$image" || echo "wallpaper-selector: no se pudo aplicar la paleta" >&2
 exit 0
-
