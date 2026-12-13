@@ -20,5 +20,9 @@ if [ "$font" != "$(cat "$cfg/font.css")" ]; then
     printf '%s\n' "$font" > "$tmp"
     mv -f "$tmp" "$cfg/font.css"
 fi
-exec "$HOME/.local/bin/poem-process" waybar -c "$cfg/$mode/config.jsonc" -s "$cfg/$mode/style.css"
+
+# Intentar vía poem-process (necesita bus de sesión y Wayland).
+# Si falla (p. ej. XDG_RUNTIME_DIR/WAYLAND_DISPLAY no listos), lanzar waybar directo.
+"$HOME/.local/bin/poem-process" waybar -c "$cfg/$mode/config.jsonc" -s "$cfg/$mode/style.css" 2>/dev/null ||
+    exec waybar -c "$cfg/$mode/config.jsonc" -s "$cfg/$mode/style.css"
 

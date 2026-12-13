@@ -183,6 +183,33 @@ have_priv() {
         command -v su >/dev/null 2>&1
 }
 
+# ---------- Temp seguro / Safe temp ----------
+# Requiere mínimo 50 MB libres. Si /tmp (tmpfs) no tiene espacio, usa $cache_dir o $HOME.
+safe_mktemp() {
+    _prefix=${1:-poemwc}
+    _min_kb=51200
+
+    _try_dir() {
+        _base=$1
+        [ -d "$_base" ] && [ -w "$_base" ] || return 1
+        _avail=$(df -Pk "$_base" 2>/dev/null | awk 'NR==2 {print $4}')
+        case "$_avail" in
+            ''|*[!0-9]*) return 1 ;;
+            *) [ "$_avail" -ge "$_min_kb" ] || return 1 ;;
+        esac
+        _dir=$(mktemp -d "$_base/${_prefix}.XXXXXX" 2>/dev/null) || return 1
+        printf '%s\n' "$_dir"
+        return 0
+    }
+
+    _try_dir "${TMPDIR:-/tmp}" && return 0
+    _try_dir "$cache_dir" && return 0
+    _try_dir "$home" && return 0
+
+    die 'No hay espacio suficiente en /tmp, $XDG_CACHE_HOME ni $HOME para el directorio temporal.' \
+        'Not enough space in /tmp, $XDG_CACHE_HOME or $HOME for temp directory.'
+}
+
 # ---------- Detección / Detection ----------
 detect_distro() {
     _uname=$(uname -s 2>/dev/null || echo unknown)
@@ -384,19 +411,26 @@ pkg_install_many() {
         pkg_installed "$_p" || _want="$_want $_p"
     done
     [ -n "$_want" ] || return 0
+
+    _avail=$(pkg_available_list $_want)
+    _to_install=
+    for _p in $_want; do
+        if printf '%s\n' "$_avail" | grep -Fqx "$_p"; then
+            _to_install="$_to_install $_p"
+        else
+            warn "No disponible en repos / unavailable in repositories: $_p"
+        fi
+    done
+    [ -n "$_to_install" ] || return 0
+
     # shellcheck disable=SC2086
-    if pkg_install $_want; then
+    if pkg_install $_to_install; then
         return 0
     fi
-    warn 'Fallo el bloque de paquetes; comprobando disponibilidad...' \
-         'Package batch failed; checking availability...'
-    # shellcheck disable=SC2086
-    _avail=$(pkg_available_list $_want)
-    for _p in $_want; do
-        if ! printf '%s\n' "$_avail" | grep -Fqx "$_p"; then
-            warn "No disponible en repos / unavailable in repositories: $_p"
-            continue
-        fi
+
+    warn 'Fallo instalación de algunos paquetes; reintentando individualmente...' \
+         'Some packages failed; retrying individually...'
+    for _p in $_to_install; do
         pkg_install "$_p" || warn "No se pudo instalar / could not install: $_p"
     done
     return 0
@@ -467,7 +501,7 @@ bootstrap_remote() {
         pkg_install_many $_need || :
     fi
 
-    _tmp=$(mktemp -d "${TMPDIR:-/tmp}/poemwc.XXXXXX") || die 'No se pudo crear un temporal.' 'Could not create a temp dir.'
+    _tmp=$(safe_mktemp "poemwc-bootstrap")
     trap 'rm -rf "$_tmp"' EXIT HUP INT TERM
     _base=${_repo%.git}
     _tar=${DOTFILES_TARBALL:-https://codeload.github.com/${_base#https://github.com/}/tar.gz/refs/heads/$_branch}
@@ -714,9 +748,11 @@ deps_arch() {
         labwc waybar foot fuzzel swaybg fzf chafa imagemagick psmisc fontconfig libnotify \
         python python-pip pipewire pipewire-audio pipewire-pulse pipewire-alsa wireplumber \
         alsa-utils grim slurp wl-clipboard xdg-desktop-portal xdg-desktop-portal-wlr \
-        xdg-utils dbus htop cava fastfetch networkmanager polkit util-linux procps-ng \
+        xdg-utils dbus htop fastfetch networkmanager polkit util-linux procps-ng \
         iproute2 libxml2 brightnessctl wlr-randr bluez bluez-utils xorg-xwayland
     pkg_install_many realtime-privileges || :
+    # cava es opcional; se intenta instalar por separado sin bloquear
+    pkg_install_many cava || :
 }
 
 deps_alpine() {
@@ -724,10 +760,12 @@ deps_alpine() {
         labwc waybar foot fuzzel swaybg fzf chafa imagemagick psmisc fontconfig libnotify \
         python3 py3-pip pipewire wireplumber pipewire-pulse pipewire-alsa alsa-utils \
         grim slurp wl-clipboard xdg-desktop-portal xdg-desktop-portal-wlr xdg-utils \
-        dbus dbus-x11 htop cava fastfetch git curl ca-certificates cargo rust build-base \
+        dbus dbus-x11 htop fastfetch git curl ca-certificates cargo rust build-base \
         networkmanager networkmanager-cli networkmanager-tui networkmanager-wifi \
         dbus-openrc seatd seatd-openrc util-linux procps-ng libxml2-utils iproute2 \
         brightnessctl wlr-randr bluez bluez-openrc xwayland
+    # cava es opcional; se intenta instalar por separado sin bloquear
+    pkg_install_many cava || :
 }
 
 deps_debian() {
@@ -735,9 +773,11 @@ deps_debian() {
         labwc waybar foot fuzzel swaybg fzf chafa imagemagick psmisc fontconfig libnotify-bin \
         python3 python3-pip pipewire wireplumber pipewire-pulse pipewire-audio alsa-utils \
         grim slurp wl-clipboard xdg-desktop-portal xdg-desktop-portal-wlr xdg-utils \
-        dbus dbus-x11 htop cava fastfetch network-manager policykit-1 polkitd rtkit \
+        dbus dbus-x11 htop fastfetch network-manager policykit-1 polkitd rtkit \
         util-linux procps iproute2 libxml2-utils brightnessctl wlr-randr bluez xwayland \
         git curl ca-certificates cargo rustc build-essential
+    # cava es opcional; se intenta instalar por separado sin bloquear
+    pkg_install_many cava || :
 }
 
 deps_fedora() {
@@ -745,9 +785,11 @@ deps_fedora() {
         labwc waybar foot fuzzel swaybg fzf chafa ImageMagick psmisc fontconfig libnotify \
         python3 python3-pip pipewire wireplumber pipewire-pulseaudio alsa-utils \
         grim slurp wl-clipboard xdg-desktop-portal xdg-desktop-portal-wlr xdg-utils \
-        dbus-daemon dbus-tools htop cava fastfetch NetworkManager polkit rtkit \
+        dbus-daemon dbus-tools htop fastfetch NetworkManager polkit rtkit \
         util-linux procps-ng iproute libxml2 brightnessctl wlr-randr bluez xwayland \
         git curl ca-certificates cargo rust gcc gcc-c++ make
+    # cava es opcional; se intenta instalar por separado sin bloquear
+    pkg_install_many cava || :
 }
 
 deps_void() {
@@ -755,9 +797,11 @@ deps_void() {
         labwc Waybar foot fuzzel swaybg fzf chafa ImageMagick psmisc fontconfig libnotify \
         python3 python3-pip pipewire wireplumber alsa-pipewire alsa-utils \
         grim slurp wl-clipboard xdg-desktop-portal xdg-desktop-portal-wlr xdg-utils \
-        dbus dbus-x11 htop cava fastfetch NetworkManager polkit rtkit util-linux \
+        dbus dbus-x11 htop fastfetch NetworkManager polkit rtkit util-linux \
         procps-ng iproute2 libxml2 brightnessctl wlr-randr bluez seatd xorg-server-xwayland \
         git curl ca-certificates rust cargo base-devel
+    # cava es opcional; se intenta instalar por separado sin bloquear
+    pkg_install_many cava || :
 }
 
 deps_suse() {
@@ -765,9 +809,11 @@ deps_suse() {
         labwc waybar foot fuzzel swaybg fzf chafa ImageMagick psmisc fontconfig libnotify-tools \
         python3 python3-pip pipewire wireplumber pipewire-pulseaudio alsa-utils \
         grim slurp wl-clipboard xdg-desktop-portal xdg-desktop-portal-wlr xdg-utils \
-        dbus-1 dbus-1-x11 htop cava fastfetch \
+        dbus-1 dbus-1-x11 htop fastfetch \
         git curl ca-certificates rust cargo gcc make NetworkManager polkit \
         util-linux procps iproute2 libxml2-tools brightnessctl wlr-randr bluez xwayland
+    # cava es opcional; se intenta instalar por separado sin bloquear
+    pkg_install_many cava || :
 }
 
 deps_gentoo() {
@@ -776,11 +822,13 @@ deps_gentoo() {
         app-misc/fzf media-gfx/chafa media-gfx/imagemagick sys-apps/psmisc media-libs/fontconfig \
         x11-libs/libnotify dev-lang/python dev-python/pip media-video/pipewire media-video/wireplumber \
         media-sound/alsa-utils gui-apps/grim gui-apps/slurp x11-misc/xdg-desktop-portal \
-        x11-misc/xdg-desktop-portal-wlr sys-apps/dbus sys-process/htop media-sound/cava \
+        x11-misc/xdg-desktop-portal-wlr sys-apps/dbus sys-process/htop \
         app-misc/fastfetch dev-vcs/git net-misc/curl app-misc/ca-certificates dev-lang/rust \
         sys-devel/gcc net-misc/networkmanager sys-auth/polkit sys-apps/util-linux \
         sys-process/procps sys-apps/iproute2 dev-libs/libxml2 app-misc/brightnessctl gui-apps/wlr-randr \
         net-wireless/bluez sys-auth/seatd x11-base/xwayland
+    # cava es opcional; se intenta instalar por separado sin bloquear
+    pkg_install_many media-sound/cava || :
 }
 
 deps_exherbo() {
@@ -789,32 +837,40 @@ deps_exherbo() {
         app-misc/fzf media-gfx/chafa media-gfx/imagemagick sys-apps/psmisc media-libs/fontconfig \
         x11-libs/libnotify dev-lang/python dev-python/pip media-video/pipewire media-video/wireplumber \
         media-sound/alsa-utils gui-apps/grim gui-apps/slurp x11-misc/xdg-desktop-portal \
-        x11-misc/xdg-desktop-portal-wlr sys-apps/dbus sys-process/htop media-sound/cava \
+        x11-misc/xdg-desktop-portal-wlr sys-apps/dbus sys-process/htop \
         dev-vcs/git net-misc/curl app-misc/ca-certificates dev-lang/rust sys-devel/gcc \
         net-misc/networkmanager sys-auth/polkit sys-apps/util-linux sys-process/procps \
         sys-apps/iproute2 dev-libs/libxml2 app-misc/brightnessctl gui-apps/wlr-randr net-wireless/bluez sys-auth/seatd
+    # cava es opcional; se intenta instalar por separado sin bloquear
+    pkg_install_many media-sound/cava || :
 }
 
 deps_freebsd() {
     pkg_install_many \
         labwc waybar foot fuzzel swaybg fzf chafa ImageMagick7 psmisc fontconfig libnotify \
         python3 pipewire wireplumber alsa-utils grim slurp xdg-desktop-portal \
-        xdg-desktop-portal-wlr dbus htop cava fastfetch git curl ca_root_nss rust cargo \
+        xdg-desktop-portal-wlr dbus htop fastfetch git curl ca_root_nss rust cargo \
         gmake pkgconf networkmgr polkit libxml2 brightnessctl wlr-randr seatd
+    # cava es opcional; se intenta instalar por separado sin bloquear
+    pkg_install_many cava || :
 }
 
 deps_openbsd() {
     pkg_install_many \
         labwc waybar foot fuzzel swaybg fzf chafa ImageMagick psmisc fontconfig libnotify \
-        python%3.12 py3-pip dbus htop cava fastfetch git curl rust cargo polkit libxml2 \
+        python%3.12 py3-pip dbus htop fastfetch git curl rust cargo polkit libxml2 \
         brightnessctl wlr-randr
+    # cava es opcional; se intenta instalar por separado sin bloquear
+    pkg_install_many cava || :
 }
 
 deps_netbsd() {
     pkg_install_many \
         labwc waybar foot fuzzel swaybg fzf chafa ImageMagick psmisc fontconfig libnotify \
-        python312 py312-pip dbus htop cava fastfetch git curl mozilla-rootcerts rust cargo \
+        python312 py312-pip dbus htop fastfetch git curl mozilla-rootcerts rust cargo \
         gcc networkmanager polkit libxml2 brightnessctl wlr-randr
+    # cava es opcional; se intenta instalar por separado sin bloquear
+    pkg_install_many cava || :
 }
 
 deps_openindiana() {
@@ -822,9 +878,11 @@ deps_openindiana() {
         labwc waybar foot fuzzel swaybg fzf chafa imagemagick psmisc fontconfig libnotify \
         python3 py3-pip pipewire wireplumber pipewire-pulse pipewire-alsa alsa-utils \
         grim slurp wl-clipboard xdg-desktop-portal xdg-desktop-portal-wlr xdg-utils \
-        dbus htop cava fastfetch git curl rust cargo gcc make \
+        dbus htop fastfetch git curl rust cargo gcc make \
         network-manager polkit rtkit util-linux procps iproute2 libxml2 brightnessctl wlr-randr \
         bluez seatd xwayland
+    # cava es opcional; se intenta instalar por separado sin bloquear
+    pkg_install_many cava || :
 }
 
 install_deps() {
@@ -854,11 +912,6 @@ install_deps() {
             *) warn "Distro no reconocida; instala las dependencias manualmente: $distro" \
                     "Unknown distro; install dependencies manually: $distro" ;;
         esac
-        if [ "$distro" != nixos ] && ! command -v cava >/dev/null 2>&1; then
-            log 'cava no disponible; compilando desde Git...' \
-                'cava unavailable; building from Git...'
-            build_cava || warn 'cava no disponible / cava unavailable'
-        fi
     fi
     install_pywal_fallback
     install_pfetch_fallback
@@ -983,7 +1036,8 @@ build_cava() {
         *)
             return 1 ;;
     esac
-    _ctmp=$(mktemp -d "${TMPDIR:-/tmp}/poemwc-cava.XXXXXX") || return 1
+    _ctmp=$(safe_mktemp "poemwc-cava")
+    trap 'rm -rf "$_ctmp"' EXIT HUP INT TERM
     _jobs=$(nproc 2>/dev/null || echo 2)
     _log="$cache_dir/poemwc/cava-build.log"
     mkdir -p "${_log%/*}"
@@ -991,11 +1045,13 @@ build_cava() {
          cd "$_ctmp/cava" && ./autogen.sh && ./configure &&
          make -j"$_jobs" && priv make install ) >"$_log" 2>&1; then
         rm -rf "$_ctmp"
+        trap - EXIT HUP INT TERM
         return 0
     fi
     warn 'Falló la compilación de cava; revisa el log.' 'cava build failed; see the log.'
     tail -n 20 "$_log" >&2 2>/dev/null || :
     rm -rf "$_ctmp"
+    trap - EXIT HUP INT TERM
     return 1
 }
 
@@ -1156,13 +1212,8 @@ setup_network() {
              'NetworkManager already active: not restarting.'
         return 0
     fi
-    if has_connection && [ "$force_net" != yes ]; then
-        svc_enable nm || :
-        log 'Conexión activa detectada: NO se inicia NetworkManager para no cortarla.' \
-             'Active connection detected: NOT starting NetworkManager to avoid disconnecting.'
-        log 'Usa --enable-network para forzar el inicio si es necesario.' 'Use --enable-network to force start if needed.'
-        return 0
-    fi
+    # Siempre habilitar e iniciar NetworkManager para que gestione la red al reiniciar.
+    # NM está diseñado para tomar conexiones existentes sin cortarlas.
     svc_enable nm || warn 'No se pudo habilitar NetworkManager.' 'Could not enable NetworkManager.'
     svc_start nm || warn 'No se pudo iniciar NetworkManager.' 'Could not start NetworkManager.'
     log 'NetworkManager activado / enabled.'
@@ -1333,6 +1384,10 @@ make_default_wallpaper() {
         convert -size 1920x1080 gradient:'#141417-#3b3d3c' "$_out" 2>/dev/null &&
             { printf '%s\n' "$_out"; return 0; }
     fi
+    # Fallback puro shell: PNG 1x1 pixel color #141417 (base64)
+    printf 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAGggJ/PchI7wAAAABJRU5ErkJggg==\n' |
+        base64 -d > "$_out" 2>/dev/null &&
+        { printf '%s\n' "$_out"; return 0; }
     return 1
 }
 
@@ -1545,7 +1600,7 @@ fi
 # =====================================================================
 # Stage temporal / staging
 # =====================================================================
-stage=$(mktemp -d "${TMPDIR:-/tmp}/poemwc-stage.XXXXXX")
+stage=$(safe_mktemp "poemwc-stage")
 trap 'rm -rf "$stage"' EXIT HUP INT TERM
 
 cp -R "$root/.config" "$root/.local" "$stage/"
@@ -1623,7 +1678,7 @@ if command -v xmllint >/dev/null 2>&1; then
 fi
 
 # Temas y cachés / themes and caches
-mkdir -p "$stage/.cache/wal" "$stage/.local/share/themes/sin-bordes/openbox-3"
+mkdir -p "$stage/.cache/wal" "$stage/.local/share/themes/sin-bordes/openbox-3" "$stage/.config/waybar"
 [ -s "$cache_dir/wal/colors-foot.ini" ] ||
     printf '[colors]\nbackground=141417\nforeground=e6e6eb\n' > "$stage/.cache/wal/colors-foot.ini"
 
@@ -1633,6 +1688,16 @@ else
     cp "$stage/.config/labwc/themerc" "$stage/.cache/wal/labwc-themerc"
 fi
 ln -sfn "$cache_dir/wal/labwc-themerc" "$stage/.local/share/themes/sin-bordes/openbox-3/themerc"
+
+# Ensure colors.css exists in staged waybar config (fallback if pywal not run yet)
+if [ ! -f "$stage/.config/waybar/colors.css" ]; then
+    cat > "$stage/.config/waybar/colors.css" <<'EOF'
+@define-color wal_bg #141417;
+@define-color wal_fg #e6e6eb;
+@define-color wal_border #3b3d3c;
+@define-color wal_alt #8ec07c;
+EOF
+fi
 
 _f="$stage/.config/fuzzel/fuzzel.ini"
 if [ -s "$cache_dir/wal/colors-fuzzel.ini" ] && grep -q '^\[colors\]' "$cache_dir/wal/colors-fuzzel.ini"; then

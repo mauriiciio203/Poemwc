@@ -112,20 +112,15 @@ trigger_wifi_rescan() {
 wifi_scan_and_connect() {
     nm_ensure || return 1
     has nmcli || { printf 'nmcli no está instalado.\n' >&2; return 1; }
-    
-    # Obtener lista (cache o fresca)
+
+    # Forzar rescan y esperar a que termine (máx 5s)
+    printf 'Escaneando redes Wi-Fi...\n'
+    nmcli device wifi rescan 2>/dev/null || :
+    sleep 2
     list=$(get_wifi_list)
-    
-    # Si lista vacía, trigger rescan y esperar un poco
-    if [ -z "$list" ]; then
-        printf 'Escaneando redes...\n'
-        trigger_wifi_rescan
-        sleep 1
-        list=$(get_wifi_list)
-    fi
-    
+
     [ -n "$list" ] || { printf 'No se detectaron redes. Activa el Wi-Fi o acerca el equipo al router.\n' >&2; return 1; }
-    
+
     if has fuzzel; then
         ssid_line=$(printf '%s\n' "$list" | fuzzel --dmenu --prompt "Wi-Fi > " --lines 15)
     elif has fzf; then
@@ -136,10 +131,9 @@ wifi_scan_and_connect() {
     fi
     [ -n "${ssid_line:-}" ] || return 0
     ssid=$(printf '%s\n' "$ssid_line" | sed 's/ (.*//')
-    # Trigger rescan para próxima vez
-    trigger_wifi_rescan
-    # Usar --ask para que nmcli maneje automáticamente todos los tipos de seguridad
-    terminal "nmcli --ask device wifi connect \"$ssid\""
+
+    # Conectar con nmcli --ask (pide contraseña interactivamente en terminal)
+    terminal "nmcli --ask device wifi connect \"$ssid\" && printf '\n\033[1;32mConectado a %s\033[0m\n' \"$ssid\" || printf '\n\033[1;31mError al conectar a %s\033[0m\n' \"$ssid\""
 }
 
 menu() {
@@ -186,7 +180,7 @@ fi
 # Pre-trigger rescan en background para que la lista esté lista cuando el usuario elija "escanear"
 trigger_wifi_rescan
 
-options="Estado de la red"
+options="Estado de la red (conectado: $ssid)"
 has nmcli && options="$options
 Wi-Fi: escanear y conectar"
 options="$options
@@ -204,7 +198,7 @@ choice=$(menu "$options")
 [ -n "${choice:-}" ] || exit 0
 
 case "$choice" in
-    "Estado de la red")
+    "Estado de la red"*)
         terminal "$SELF --status" ;;
     "Wi-Fi: escanear y conectar")
         wifi_scan_and_connect ;;
@@ -234,4 +228,3 @@ case "$choice" in
             "$SERVICE" restart nm >/dev/null 2>&1 && printf 'NetworkManager reiniciado.\n' || printf 'No se pudo reiniciar NetworkManager.\n' >&2
         fi ;;
 esac
-

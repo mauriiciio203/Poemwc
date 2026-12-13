@@ -11,11 +11,20 @@ bin="$HOME/.local/bin"
 # 1. Waybar: actualizar colors.css y recargar (CSS live reload)
 src="${cache}/colors-waybar.css"
 dest="${config}/waybar/colors.css"
+mkdir -p "$(dirname "$dest")"
 if [ -s "$src" ] && ! cmp -s "$src" "$dest"; then
     tmp=$(mktemp "$dest.XXXXXX") || exit 1
     trap 'rm -f "$tmp"' EXIT
     cat "$src" > "$tmp"
     mv -f "$tmp" "$dest"
+elif [ ! -f "$dest" ]; then
+    # Fallback: colors.css mínimo para que waybar no falle al iniciar
+    cat > "$dest" <<'EOF'
+@define-color wal_bg #141417;
+@define-color wal_fg #e6e6eb;
+@define-color wal_border #3b3d3c;
+@define-color wal_alt #8ec07c;
+EOF
 fi
 # Recargar Waybar (CSS live reload via reload_style_on_change: true)
 if [ -x "$bin/bar-reload" ]; then

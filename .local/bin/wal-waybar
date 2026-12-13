@@ -4,13 +4,23 @@
 set -u
 src="${XDG_CACHE_HOME:-$HOME/.cache}/wal/colors-waybar.css"
 dest="${XDG_CONFIG_HOME:-$HOME/.config}/waybar/colors.css"
+mkdir -p "$(dirname "$dest")"
 if [ -s "$src" ] && ! cmp -s "$src" "$dest"; then
     tmp=$(mktemp "$dest.XXXXXX") || exit 1
     trap 'rm -f "$tmp"' EXIT
     cat "$src" > "$tmp"
     mv -f "$tmp" "$dest"
+elif [ ! -f "$dest" ]; then
+    # Fallback: colors.css mínimo para que waybar no falle al iniciar
+    cat > "$dest" <<'EOF'
+@define-color wal_bg #141417;
+@define-color wal_fg #e6e6eb;
+@define-color wal_border #3b3d3c;
+@define-color wal_alt #8ec07c;
+EOF
 fi
 
 # Solo recarga Waybar (CSS live reload via reload_style_on_change: true)
-exec "$HOME/.local/bin/bar-reload"
+# No usar exec para que el llamador pueda continuar
+"$HOME/.local/bin/bar-reload" || :
 
