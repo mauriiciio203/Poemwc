@@ -1,0 +1,62 @@
+#!/bin/sh
+# volume-control — wrapper ligero para teclas multimedia de volumen
+# Uso: volume-control {up|down|mute}
+# Detecta backend: wpctl -> pamixer -> pactl -> amixer/mixer
+
+set -u
+
+action=${1:-}
+
+has() { command -v "$1" >/dev/null 2>&1; }
+
+case "$action" in
+    up)
+        if has wpctl && wpctl status >/dev/null 2>&1; then
+            wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+
+        elif has pamixer; then
+            pamixer -i 5
+        elif has pactl && pactl info >/dev/null 2>&1; then
+            pactl set-sink-volume @DEFAULT_SINK@ +5%
+        elif has amixer; then
+            amixer -D pulse set Master 5%+ >/dev/null 2>&1 || amixer set Master 5%+ >/dev/null 2>&1
+        elif has mixer; then
+            mixer vol +5 >/dev/null 2>&1
+        else
+            exit 1
+        fi
+        ;;
+    down)
+        if has wpctl && wpctl status >/dev/null 2>&1; then
+            wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%-
+        elif has pamixer; then
+            pamixer -d 5
+        elif has pactl && pactl info >/dev/null 2>&1; then
+            pactl set-sink-volume @DEFAULT_SINK@ -5%
+        elif has amixer; then
+            amixer -D pulse set Master 5%- >/dev/null 2>&1 || amixer set Master 5%- >/dev/null 2>&1
+        elif has mixer; then
+            mixer vol -5 >/dev/null 2>&1
+        else
+            exit 1
+        fi
+        ;;
+    mute)
+        if has wpctl && wpctl status >/dev/null 2>&1; then
+            wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle
+        elif has pamixer; then
+            pamixer -t
+        elif has pactl && pactl info >/dev/null 2>&1; then
+            pactl set-sink-mute @DEFAULT_SINK@ toggle
+        elif has amixer; then
+            amixer -D pulse set Master toggle >/dev/null 2>&1 || amixer set Master toggle >/dev/null 2>&1
+        elif has mixer; then
+            mixer vol toggle >/dev/null 2>&1
+        else
+            exit 1
+        fi
+        ;;
+    *)
+        echo "uso: ${0##*/} {up|down|mute}" >&2
+        exit 2
+        ;;
+esac

@@ -119,13 +119,13 @@
       <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.config/labwc/power-menu.sh"'</command></action>
     </keybind>
     <keybind key="XF86AudioRaiseVolume">
-      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.local/bin/volumen" up 5'</command></action>
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.local/bin/volume-control" up'</command></action>
     </keybind>
     <keybind key="XF86AudioLowerVolume">
-      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.local/bin/volumen" down 5'</command></action>
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.local/bin/volume-control" down'</command></action>
     </keybind>
     <keybind key="XF86AudioMute">
-      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.local/bin/volumen" mute'</command></action>
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.local/bin/volume-control" mute'</command></action>
     </keybind>
     <keybind key="XF86MonBrightnessUp">
       <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/brillo" up 5'</command></action>

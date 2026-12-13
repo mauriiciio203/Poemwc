@@ -22,14 +22,14 @@ if command -v dbus-update-activation-environment >/dev/null 2>&1 &&
         XDG_SESSION_TYPE XDG_RUNTIME_DIR >/dev/null 2>&1 || :
 fi
 
-# En equipos donde la sesión no inicia PipeWire, usa su lanzador sin bloquear Labwc.
-if command -v pipewire >/dev/null && ! pgrep -u "$(id -u)" -x pipewire >/dev/null; then
-    if command -v pipewire-launcher >/dev/null; then pipewire-launcher &
-    else
-        pipewire &
-        command -v wireplumber >/dev/null && wireplumber &
-        command -v pipewire-pulse >/dev/null && pipewire-pulse &
-    fi
+# Arranque portable del servidor de audio de usuario (POSIX sh).
+# PipeWire: pipewire -> pipewire-pulse -> wireplumber. Fallback: pulseaudio.
+if command -v pipewire >/dev/null 2>&1; then
+    pgrep -x pipewire >/dev/null || pipewire &
+    command -v pipewire-pulse >/dev/null 2>&1 && pgrep -x pipewire-pulse >/dev/null || pipewire-pulse &
+    command -v wireplumber >/dev/null 2>&1 && pgrep -x wireplumber >/dev/null || wireplumber &
+elif command -v pulseaudio >/dev/null 2>&1; then
+    pgrep -x pulseaudio >/dev/null || pulseaudio --start &
 fi
 
 "$bin/fuente-aplicar" --no-reload

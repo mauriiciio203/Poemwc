@@ -816,7 +816,7 @@ deps_fedora() {
 deps_void() {
     pkg_install_many \
         labwc Waybar foot fuzzel swaybg fzf chafa ImageMagick psmisc fontconfig libnotify \
-        python3 python3-pip pipewire wireplumber alsa-pipewire alsa-utils \
+        python3 python3-pip pipewire wireplumber pipewire-pulse alsa-pipewire alsa-utils \
         grim slurp wl-clipboard xdg-desktop-portal xdg-desktop-portal-wlr xdg-utils \
         dbus dbus-x11 htop fastfetch NetworkManager polkit rtkit util-linux \
         procps-ng iproute2 libxml2 brightnessctl wlr-randr bluez seatd xorg-server-xwayland \
@@ -842,8 +842,8 @@ deps_gentoo() {
         gui-wm/labwc gui-apps/waybar gui-apps/foot gui-apps/fuzzel gui-apps/swaybg \
         app-misc/fzf media-gfx/chafa media-gfx/imagemagick sys-apps/psmisc media-libs/fontconfig \
         x11-libs/libnotify dev-lang/python dev-python/pip media-video/pipewire media-video/wireplumber \
-        media-sound/alsa-utils gui-apps/grim gui-apps/slurp x11-misc/xdg-desktop-portal \
-        x11-misc/xdg-desktop-portal-wlr sys-apps/dbus sys-process/htop \
+        media-video/pipewire-pulseaudio media-sound/alsa-utils gui-apps/grim gui-apps/slurp \
+        x11-misc/xdg-desktop-portal x11-misc/xdg-desktop-portal-wlr sys-apps/dbus sys-process/htop \
         app-misc/fastfetch dev-vcs/git net-misc/curl app-misc/ca-certificates dev-lang/rust \
         sys-devel/gcc net-misc/networkmanager sys-auth/polkit sys-apps/util-linux \
         sys-process/procps sys-apps/iproute2 dev-libs/libxml2 app-misc/brightnessctl gui-apps/wlr-randr \
@@ -857,8 +857,8 @@ deps_exherbo() {
         sys-apps/labwc gui-apps/waybar gui-apps/foot gui-apps/fuzzel gui-apps/swaybg \
         app-misc/fzf media-gfx/chafa media-gfx/imagemagick sys-apps/psmisc media-libs/fontconfig \
         x11-libs/libnotify dev-lang/python dev-python/pip media-video/pipewire media-video/wireplumber \
-        media-sound/alsa-utils gui-apps/grim gui-apps/slurp x11-misc/xdg-desktop-portal \
-        x11-misc/xdg-desktop-portal-wlr sys-apps/dbus sys-process/htop \
+        media-video/pipewire-pulseaudio media-sound/alsa-utils gui-apps/grim gui-apps/slurp \
+        x11-misc/xdg-desktop-portal x11-misc/xdg-desktop-portal-wlr sys-apps/dbus sys-process/htop \
         dev-vcs/git net-misc/curl app-misc/ca-certificates dev-lang/rust sys-devel/gcc \
         net-misc/networkmanager sys-auth/polkit sys-apps/util-linux sys-process/procps \
         sys-apps/iproute2 dev-libs/libxml2 app-misc/brightnessctl gui-apps/wlr-randr net-wireless/bluez sys-auth/seatd
@@ -869,7 +869,7 @@ deps_exherbo() {
 deps_freebsd() {
     pkg_install_many \
         labwc waybar foot fuzzel swaybg fzf chafa ImageMagick7 psmisc fontconfig libnotify \
-        python3 pipewire wireplumber alsa-utils grim slurp xdg-desktop-portal \
+        python3 pipewire wireplumber pipewire-pulse alsa-utils grim slurp xdg-desktop-portal \
         xdg-desktop-portal-wlr dbus htop fastfetch git curl ca_root_nss rust cargo \
         gmake pkgconf networkmgr polkit libxml2 brightnessctl wlr-randr seatd
     # cava es opcional; se intenta instalar por separado sin bloquear
@@ -1077,7 +1077,7 @@ build_cava() {
 }
 
 # ---------- Servicios / Services ----------
-group_exists() { grep -q "^$1:" /etc/group 2>/dev/null; }
+group_exists() { getent group "$1" >/dev/null 2>&1; }
 in_group() { id -nG "$1" 2>/dev/null | tr ' ' '\n' | grep -qx "$2"; }
 
 svc_name() {
@@ -1087,33 +1087,48 @@ svc_name() {
         systemd:dbus) echo dbus ;;
         systemd:seatd) echo seatd ;;
         systemd:elogind) echo elogind ;;
+        systemd:pipewire) echo pipewire ;;
+        systemd:wireplumber) echo wireplumber ;;
+        systemd:pipewire-pulse) echo pipewire-pulse ;;
         openrc:nm) echo networkmanager ;;
         openrc:bt) echo bluetooth ;;
         openrc:dbus) echo dbus ;;
         openrc:seatd) echo seatd ;;
         openrc:elogind) echo elogind ;;
+        openrc:pipewire) echo pipewire ;;
+        openrc:wireplumber) echo wireplumber ;;
         runit:nm) echo NetworkManager ;;
         runit:bt) echo bluetoothd ;;
         runit:dbus) echo dbus ;;
         runit:seatd) echo seatd ;;
         runit:elogind) echo elogind ;;
+        runit:pipewire) echo pipewire ;;
+        runit:wireplumber) echo wireplumber ;;
         s6:nm) echo NetworkManager ;;
         s6:bt) echo bluetoothd ;;
         s6:dbus) echo dbus ;;
         s6:seatd) echo seatd ;;
         s6:elogind) echo elogind ;;
+        s6:pipewire) echo pipewire ;;
+        s6:wireplumber) echo wireplumber ;;
         dinit:nm) echo NetworkManager ;;
         dinit:bt) echo bluetoothd ;;
         dinit:dbus) echo dbus ;;
         dinit:seatd) echo seatd ;;
         dinit:elogind) echo elogind ;;
+        dinit:pipewire) echo pipewire ;;
+        dinit:wireplumber) echo wireplumber ;;
         smf:nm) echo NetworkManager ;;
         smf:bt) echo bluetooth ;;
         smf:dbus) echo dbus ;;
         smf:seatd) echo seatd ;;
+        smf:pipewire) echo pipewire ;;
+        smf:wireplumber) echo wireplumber ;;
         bsd:nm) echo networkmanager ;;
         bsd:bt) echo hcsecd ;;
         bsd:dbus) echo dbus ;;
+        bsd:pipewire) echo pipewire ;;
+        bsd:wireplumber) echo wireplumber ;;
         *) return 1 ;;
     esac
 }
@@ -1180,7 +1195,7 @@ enable_start() {
 setup_audio() {
     [ "$want_system" = yes ] || return 0
     _me=$(id -un)
-    for _g in audio video input seat realtime; do
+    for _g in audio video input seat realtime pipewire; do
         group_exists "$_g" || continue
         in_group "$_me" "$_g" && continue
         case "$pm" in
@@ -1196,26 +1211,56 @@ setup_audio() {
                     systemctl --user enable "$_u" >/dev/null 2>&1 || :
                     systemctl --user start "$_u" >/dev/null 2>&1 || :
                 done
+                # Also enable system-level services if they exist
+                for _s in pipewire wireplumber; do
+                    systemctl enable "$_s" >/dev/null 2>&1 || :
+                    systemctl start "$_s" >/dev/null 2>&1 || :
+                done
             fi ;;
         openrc)
             enable_start dbus
+            enable_start pipewire 2>/dev/null || :
+            enable_start wireplumber 2>/dev/null || :
             if [ -x /etc/init.d/seatd ]; then enable_start seatd
             elif [ -x /etc/init.d/elogind ]; then enable_start elogind
             fi ;;
         runit)
             enable_start dbus
+            enable_start pipewire 2>/dev/null || :
+            enable_start wireplumber 2>/dev/null || :
             if [ -d /etc/sv/seatd ]; then enable_start seatd
             elif [ -d /etc/sv/elogind ]; then enable_start elogind
             fi ;;
-        s6|dinit)
+        s6)
             enable_start dbus || :
+            enable_start pipewire 2>/dev/null || :
+            enable_start wireplumber 2>/dev/null || :
             enable_start seatd 2>/dev/null || enable_start elogind 2>/dev/null || : ;;
+        dinit)
+            enable_start dbus || :
+            enable_start pipewire 2>/dev/null || :
+            enable_start wireplumber 2>/dev/null || :
+            enable_start seatd 2>/dev/null || enable_start elogind 2>/dev/null || : ;;
+        smf)
+            enable_start dbus || :
+            enable_start pipewire 2>/dev/null || :
+            enable_start wireplumber 2>/dev/null || : ;;
         bsd)
-            enable_start dbus || : ;;
+            enable_start dbus || :
+            enable_start pipewire 2>/dev/null || :
+            enable_start wireplumber 2>/dev/null || : ;;
         *)
             warn 'Init no reconocido: configura dbus/seatd manualmente.' \
                  'Unknown init: configure dbus/seatd manually.' ;;
     esac
+    if command -v amixer >/dev/null 2>&1; then
+        amixer sset Master unmute >/dev/null 2>&1 || true
+        amixer sset Speaker unmute >/dev/null 2>&1 || true
+        amixer sset Headphone unmute >/dev/null 2>&1 || true
+    fi
+    if command -v wpctl >/dev/null 2>&1; then
+        wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 >/dev/null 2>&1 || true
+    fi
     log 'Audio y grupos listos / audio and groups ready.'
 }
 
