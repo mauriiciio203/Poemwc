@@ -123,19 +123,19 @@ done
 
 # ---------- Privilegios / Privileges ----------
 # Detecta y usa el mejor método de escalado de privilegios disponible.
-# Orden de preferencia: root directo > doas > sudo > pkexec > su -c
-# Esto funciona en Linux, BSD e illumos/OpenIndiana.
+# Orden de preferencia: root directo > sudo > doas > pkexec > su -c
+# sudo es el estándar en la mayoría de distros Linux; doas en OpenBSD/Alpine.
 get_priv_cmd() {
     if [ "$(id -u)" -eq 0 ]; then
         printf 'exec'
         return 0
     fi
-    if command -v doas >/dev/null 2>&1; then
-        printf 'doas'
-        return 0
-    fi
     if command -v sudo >/dev/null 2>&1; then
         printf 'sudo'
+        return 0
+    fi
+    if command -v doas >/dev/null 2>&1; then
+        printf 'doas'
         return 0
     fi
     if command -v pkexec >/dev/null 2>&1; then
@@ -155,14 +155,14 @@ priv() {
         return 0
     fi
     _priv_cmd=$(get_priv_cmd) || {
-        warn 'No hay doas, sudo, pkexec ni su para ejecutar como root.' \
-             'No doas, sudo, pkexec or su available to run as root.'
+        warn 'No hay sudo, doas, pkexec ni su para ejecutar como root.' \
+             'No sudo, doas, pkexec or su available to run as root.'
         return 1
     }
     case "$_priv_cmd" in
         exec) "$@" ;;
-        doas) doas "$@" ;;
         sudo) sudo "$@" ;;
+        doas) doas "$@" ;;
         pkexec) pkexec "$@" ;;
         su)
             _cmd=
@@ -177,8 +177,8 @@ priv() {
 
 have_priv() {
     [ "$(id -u)" -eq 0 ] ||
-        command -v doas >/dev/null 2>&1 ||
         command -v sudo >/dev/null 2>&1 ||
+        command -v doas >/dev/null 2>&1 ||
         command -v pkexec >/dev/null 2>&1 ||
         command -v su >/dev/null 2>&1
 }
@@ -470,7 +470,7 @@ enable_alpine_community() {
 # ---------- Autocarga vía curl / self-bootstrap ----------
 root=$(CDPATH='' cd -- "$(dirname -- "$0")" 2>/dev/null && pwd || printf '.')
 sane_root=yes
-[ -d "$root/.config" ] && [ -d "$root/.local" ] || sane_root=no
+[ -d "$root/.config" ] && [ -d "$root/.local" ] && [ -d "$root/labwc-infinite" ] && [ -d "$root/share" ] || sane_root=no
 
 bootstrap_remote() {
     [ "$sane_root" = no ] || return 0
@@ -484,13 +484,14 @@ bootstrap_remote() {
     _dest=${DOTFILES_DIR:-$data_dir/poemwc/src}
 
     # Si ya hay una copia utilizable, se usa (aunque no haya red).
-    if [ -d "$_dest/.config" ] && [ -d "$_dest/.local" ]; then
+    if [ -d "$_dest/.config" ] && [ -d "$_dest/.local" ] && [ -d "$_dest/labwc-infinite" ] && [ -d "$_dest/share" ]; then
         exec env POEMWC_BOOTSTRAPPED=yes sh "$_dest/install.sh" "$@"
     fi
 
     # Herramientas mínimas para descargar.
     _need=
     command -v tar >/dev/null 2>&1 || _need="$_need tar"
+    command -v git >/dev/null 2>&1 || _need="$_need git"
     if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
         _need="$_need curl"
     fi
@@ -503,25 +504,45 @@ bootstrap_remote() {
 
     _tmp=$(safe_mktemp "poemwc-bootstrap")
     trap 'rm -rf "$_tmp"' EXIT HUP INT TERM
-    _base=${_repo%.git}
-    _tar=${DOTFILES_TARBALL:-https://codeload.github.com/${_base#https://github.com/}/tar.gz/refs/heads/$_branch}
-    _archive="$_tmp/repo.tar.gz"
-    log "Descargando / downloading: $_tar"
-    if command -v curl >/dev/null 2>&1; then
-        curl -fL --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 300 "$_tar" -o "$_archive" ||
-            die 'No se pudo descargar el repositorio.' 'Could not download the repository.'
-    elif command -v wget >/dev/null 2>&1; then
-        wget -O "$_archive" "$_tar" ||
-            die 'No se pudo descargar el repositorio.' 'Could not download the repository.'
-    else
-        die 'Necesitas curl o wget.' 'curl or wget is required.'
+
+    # Intentar clonar con git (obtiene historial completo y subdirectorios).
+    # Si falla, caer al tarball como respaldo.
+    _cloned=no
+    if command -v git >/dev/null 2>&1; then
+        log "Clonando repositorio / cloning repository: $_repo (branch: $_branch)"
+        if git clone --depth 1 --branch "$_branch" "$_repo" "$_tmp/repo" >/dev/null 2>&1; then
+            _cloned=yes
+        else
+            warn 'git clone falló; intentando descarga por tarball...' 'git clone failed; falling back to tarball...'
+        fi
     fi
-    mkdir -p "$_tmp/unpack"
-    tar -xzf "$_archive" -C "$_tmp/unpack" ||
-        die 'No se pudo extraer el repositorio.' 'Could not extract the repository.'
-    _src=$(find "$_tmp/unpack" -mindepth 1 -maxdepth 1 -type d | head -n1)
-    [ -n "$_src" ] && [ -d "$_src/.config" ] && [ -d "$_src/.local" ] ||
-        die 'El archivo descargado no contiene las dotfiles.' 'Downloaded archive does not contain the dotfiles.'
+
+    if [ "$_cloned" = no ]; then
+        _base=${_repo%.git}
+        _tar=${DOTFILES_TARBALL:-https://codeload.github.com/${_base#https://github.com/}/tar.gz/refs/heads/$_branch}
+        _archive="$_tmp/repo.tar.gz"
+        log "Descargando / downloading: $_tar"
+        if command -v curl >/dev/null 2>&1; then
+            curl -fL --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 300 "$_tar" -o "$_archive" ||
+                die 'No se pudo descargar el repositorio.' 'Could not download the repository.'
+        elif command -v wget >/dev/null 2>&1; then
+            wget -O "$_archive" "$_tar" ||
+                die 'No se pudo descargar el repositorio.' 'Could not download the repository.'
+        else
+            die 'Necesitas curl o wget.' 'curl or wget is required.'
+        fi
+        mkdir -p "$_tmp/unpack"
+        tar -xzf "$_archive" -C "$_tmp/unpack" ||
+            die 'No se pudo extraer el repositorio.' 'Could not extract the repository.'
+        _src=$(find "$_tmp/unpack" -mindepth 1 -maxdepth 1 -type d | head -n1)
+    else
+        _src="$_tmp/repo"
+    fi
+
+    # Verificar estructura completa: .config, .local, labwc-infinite, share
+    [ -n "$_src" ] && [ -d "$_src/.config" ] && [ -d "$_src/.local" ] && [ -d "$_src/labwc-infinite" ] && [ -d "$_src/share" ] ||
+        die 'El repositorio descargado no contiene la estructura completa (.config, .local, labwc-infinite, share).' \
+            'Downloaded repository does not contain complete structure (.config, .local, labwc-infinite, share).'
 
     mkdir -p "$(dirname "$_dest")"
     if [ -e "$_dest" ]; then
@@ -1603,8 +1624,15 @@ fi
 stage=$(safe_mktemp "poemwc-stage")
 trap 'rm -rf "$stage"' EXIT HUP INT TERM
 
-cp -R "$root/.config" "$root/.local" "$stage/"
-mkdir -p "$stage/.local/bin" "$stage/.config/labwc" "$stage/.config/waybar"
+# Copiar estructura base solo si existe en origen
+[ -d "$root/.config" ] && cp -R "$root/.config" "$stage/"
+[ -d "$root/.local" ] && cp -R "$root/.local" "$stage/"
+# Copiar labwc-infinite y share si existen (necesarios para build y poem.txt)
+[ -d "$root/labwc-infinite" ] && cp -R "$root/labwc-infinite" "$stage/"
+[ -d "$root/share" ] && cp -R "$root/share" "$stage/"
+
+# Asegurar directorios mínimos en staging
+mkdir -p "$stage/.local/bin" "$stage/.config/labwc" "$stage/.config/waybar" "$stage/.config/fuzzel"
 if [ -f "$root/share/poemwc/poem.txt" ]; then
     mkdir -p "$stage/.local/share/poemwc"
     cp "$root/share/poemwc/poem.txt" "$stage/.local/share/poemwc/poem.txt"
@@ -1618,56 +1646,65 @@ if [ "$infinite" = yes ]; then
     mkdir -p "$build_target" "$(dirname "$build_log")"
     log 'Compilando labwc-infinite / building labwc-infinite...'
     # Verificar que el directorio existe (evita error "can't cd" en bootstrap remoto)
-    if [ ! -d "$root/labwc-infinite" ]; then
+    if [ ! -d "$root/labwc-infinite" ] && [ ! -d "$stage/labwc-infinite" ]; then
         warn 'Directorio labwc-infinite no encontrado; se omite.' \
              'labwc-infinite directory not found; skipping.'
         infinite=no
-    elif ( cd "$root/labwc-infinite" 2>/dev/null &&
-         CARGO_TARGET_DIR="$build_target" "$cargo_bin" build --release --locked ) \
-         >"$build_log" 2>&1; then
-        cp "$build_target/release/labwc-infinite" "$stage/.local/bin/labwc-infinite"
-        chmod 755 "$stage/.local/bin/labwc-infinite"
-        bin="sh -c 'exec \"\$HOME/.local/bin/labwc-infinite\" \"\$@\"' poemwc"
-        if "$stage/.local/bin/labwc-infinite" print-keybinds --bin "$bin" > "$stage/kb" &&
-           "$stage/.local/bin/labwc-infinite" print-mouse --fragment --bin "$bin" > "$stage/ms"; then
-            _rc="$stage/.config/labwc/rc.xml"
-            # Elimina una inyección previa antes de generar la nueva.
-            awk '
-              /BEGIN labwc-infinite/ {skip=1; next}
-              /END labwc-infinite/ {skip=0; next}
-              !skip {print}
-            ' "$_rc" > "$stage/rc.clean" && mv "$stage/rc.clean" "$_rc"
-            awk -v kb="$stage/kb" -v ms="$stage/ms" '
-              /<\/keyboard>/ {while ((getline line < kb)>0) print line; close(kb)}
-              /<\/mouse>/ {while ((getline line < ms)>0) print line; close(ms)}
-              {print}' "$_rc" > "$stage/rc.xml"
-            mv "$stage/rc.xml" "$_rc"
-            if [ ! -e "$home/.config/labwc-infinite/config" ]; then
-                mkdir -p "$stage/.config/labwc-infinite"
-                "$stage/.local/bin/labwc-infinite" print-config > "$stage/.config/labwc-infinite/config"
+    else
+        _labwc_inf_src="$root/labwc-infinite"
+        [ -d "$_labwc_inf_src" ] || _labwc_inf_src="$stage/labwc-infinite"
+        if ( cd "$_labwc_inf_src" 2>/dev/null &&
+             CARGO_TARGET_DIR="$build_target" "$cargo_bin" build --release --locked ) \
+             >"$build_log" 2>&1; then
+            cp "$build_target/release/labwc-infinite" "$stage/.local/bin/labwc-infinite"
+            chmod 755 "$stage/.local/bin/labwc-infinite"
+            bin="sh -c 'exec \"\$HOME/.local/bin/labwc-infinite\" \"\$@\"' poemwc"
+            if "$stage/.local/bin/labwc-infinite" print-keybinds --bin "$bin" > "$stage/kb" &&
+               "$stage/.local/bin/labwc-infinite" print-mouse --fragment --bin "$bin" > "$stage/ms"; then
+                _rc="$stage/.config/labwc/rc.xml"
+                # Elimina una inyección previa antes de generar la nueva.
+                if [ -f "$_rc" ]; then
+                    awk '
+                      /BEGIN labwc-infinite/ {skip=1; next}
+                      /END labwc-infinite/ {skip=0; next}
+                      !skip {print}
+                    ' "$_rc" > "$stage/rc.clean" && mv "$stage/rc.clean" "$_rc"
+                    awk -v kb="$stage/kb" -v ms="$stage/ms" '
+                      /<\/keyboard>/ {while ((getline line < kb)>0) print line; close(kb)}
+                      /<\/mouse>/ {while ((getline line < ms)>0) print line; close(ms)}
+                      {print}' "$_rc" > "$stage/rc.xml"
+                    mv "$stage/rc.xml" "$_rc"
+                fi
+                if [ ! -e "$home/.config/labwc-infinite/config" ]; then
+                    mkdir -p "$stage/.config/labwc-infinite"
+                    "$stage/.local/bin/labwc-infinite" print-config > "$stage/.config/labwc-infinite/config"
+                fi
+            else
+                warn 'labwc-infinite no pudo generar atajos; se omite.' \
+                     'labwc-infinite could not generate keybinds; skipping.'
+                infinite=no
+                rm -f "$stage/.local/bin/labwc-infinite" "$stage/kb" "$stage/ms"
             fi
         else
-            warn 'labwc-infinite no pudo generar atajos; se omite.' \
-                 'labwc-infinite could not generate keybinds; skipping.'
+            warn 'No se pudo compilar labwc-infinite; se omite.' \
+                 'Could not build labwc-infinite; skipping.'
+            warn "Log: $build_log" "Log: $build_log"
+            tail -n 20 "$build_log" >&2 2>/dev/null || :
             infinite=no
-            rm -f "$stage/.local/bin/labwc-infinite" "$stage/kb" "$stage/ms"
         fi
-    else
-        warn 'No se pudo compilar labwc-infinite; se omite.' \
-             'Could not build labwc-infinite; skipping.'
-        warn "Log: $build_log" "Log: $build_log"
-        tail -n 20 "$build_log" >&2 2>/dev/null || :
-        infinite=no
     fi
 fi
 rm -f "$stage/kb" "$stage/ms"
 
+# Eliminar sección labwc-infinite del autostart si no se usa
 if [ "$infinite" != yes ]; then
-    sed '/^# BEGIN labwc-infinite$/,/^# END labwc-infinite$/d' \
-        "$stage/.config/labwc/autostart" > "$stage/autostart"
-    mv "$stage/autostart" "$stage/.config/labwc/autostart"
+    _autostart="$stage/.config/labwc/autostart"
+    if [ -f "$_autostart" ]; then
+        sed '/^# BEGIN labwc-infinite$/,/^# END labwc-infinite$/d' \
+            "$_autostart" > "$stage/autostart" && mv "$stage/autostart" "$_autostart"
+    fi
 fi
-chmod 755 "$stage/.config/labwc/autostart"
+[ -f "$stage/.config/labwc/autostart" ] && chmod 755 "$stage/.config/labwc/autostart"
 
 # Validar XML / validate XML
 if command -v xmllint >/dev/null 2>&1; then
@@ -1684,10 +1721,12 @@ mkdir -p "$stage/.cache/wal" "$stage/.local/share/themes/sin-bordes/openbox-3" "
 
 if [ -s "$cache_dir/wal/labwc-themerc" ]; then
     cp "$cache_dir/wal/labwc-themerc" "$stage/.cache/wal/labwc-themerc"
-else
+elif [ -f "$stage/.config/labwc/themerc" ]; then
     cp "$stage/.config/labwc/themerc" "$stage/.cache/wal/labwc-themerc"
 fi
-ln -sfn "$cache_dir/wal/labwc-themerc" "$stage/.local/share/themes/sin-bordes/openbox-3/themerc"
+if [ -f "$stage/.cache/wal/labwc-themerc" ]; then
+    ln -sfn "$cache_dir/wal/labwc-themerc" "$stage/.local/share/themes/sin-bordes/openbox-3/themerc"
+fi
 
 # Ensure colors.css exists in staged waybar config (fallback if pywal not run yet)
 if [ ! -f "$stage/.config/waybar/colors.css" ]; then
@@ -1700,10 +1739,10 @@ EOF
 fi
 
 _f="$stage/.config/fuzzel/fuzzel.ini"
-if [ -s "$cache_dir/wal/colors-fuzzel.ini" ] && grep -q '^\[colors\]' "$cache_dir/wal/colors-fuzzel.ini"; then
-    awk '/^\[colors\]/{exit} {print}' "$_f" > "$stage/fuzzel"
-    sed -n '/^\[colors\]/,$p' "$cache_dir/wal/colors-fuzzel.ini" >> "$stage/fuzzel"
-    mv "$stage/fuzzel" "$_f"
+if [ -s "$cache_dir/wal/colors-fuzzel.ini" ] && grep -q '^\[colors\]' "$cache_dir/wal/colors-fuzzel.ini" && [ -f "$_f" ]; then
+    awk '/^\[colors\]/{exit} {print}' "$_f" > "$stage/fuzzel" 2>/dev/null || :
+    sed -n '/^\[colors\]/,$p' "$cache_dir/wal/colors-fuzzel.ini" >> "$stage/fuzzel" 2>/dev/null || :
+    [ -f "$stage/fuzzel" ] && mv "$stage/fuzzel" "$_f"
 fi
 
 # Estado inicial de la barra/fuente sin pisar el del usuario.
