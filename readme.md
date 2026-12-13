@@ -8,7 +8,7 @@ Dotfiles para **labwc**: escritorio infinito, Waybar, pywal y una estética rect
 
 * Labwc con `gap` 24, `cornerRadius` 0 y tema `sin-bordes`.
 * Waybar inferior con batería, usuario, coordenadas del lienzo, hora y workspaces 1-4 mediante `ext/workspaces` (`ext-workspace-v1`). Solo dos divisorias verticales y doble línea concéntrica.
-* `labwc-infinite`: lienzo desplazable, zoom real de cámara (`scale` + `pan`) con `Super + rueda`, pellizco de dos dedos y `Super + Shift + H` para volver a `1.0x` conservando las coordenadas lógicas.
+* `labwc-infinite`: lienzo desplazable,`Super + Shift + H` para volver a `1.0x` conservando las coordenadas lógicas.
 * Coordenadas del lienzo en tiempo real (`[x0 y0]`) sin depender de la ventana activa.
 * Paleta en vivo con pywal/pywal16: fondo, Waybar, fuzzel y bordes de labwc se actualizan sin mover ventanas flotantes ni pestañas de `foot`.
 * Modo **vivid**: la misma paleta de pywal que `original`, con los roles de marco e interior intercambiados (el fondo pasa a los marcos y `color4` al interior). No se extraen colores nuevos.
