@@ -15,7 +15,6 @@ Dotfiles para **labwc**: escritorio infinito, Waybar, pywal y una estética rect
 * Menús de red y Bluetooth integrados con `nmtui`, `nmcli` y `bluetoothctl`.
 * Fuentes Xanh Mono Italic, EB Garamond y opción **System Default**.
 * Poema original instalado en `~/.local/share/poemwc/poem.txt` y comando `poem` (`fuzzel` por defecto, `--term`, `--nano`).
-* Sin sistema de notificaciones (mako eliminado): acciones limpias sin prompts.
 
 ## Instalación
 
