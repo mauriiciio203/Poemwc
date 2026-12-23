@@ -10,7 +10,7 @@
         "custom/user",
         "custom/coords",
         "clock",
-        "ext/workspaces"
+        "custom/ws"
     ],
     "modules-right": [],
     "name": "pequena",

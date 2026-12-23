@@ -1,3 +1,2 @@
 #!/bin/sh
-exec "$HOME/.config/labwc/power-menu.sh" "$@"
-
+exec "${XDG_CONFIG_HOME:-$HOME/.config}/labwc/power-menu.sh" "$@"

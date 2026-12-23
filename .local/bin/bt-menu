@@ -20,7 +20,7 @@
 # menú abre foot y la acción se hace allí (bt-menu --row FILA).
 set -u
 
-PATH="$HOME/.local/bin:$PATH"
+PATH="${HOME:-/tmp}/.local/bin:${PATH:-/usr/local/bin:/usr/bin:/bin}"
 SVC="$HOME/.local/bin/poem-service"
 TAB=$(printf '\t')
 msg="Bluetooth"

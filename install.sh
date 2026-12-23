@@ -7,6 +7,8 @@
 set -u
 (set -o pipefail) 2>/dev/null && set -o pipefail
 umask 022
+PATH="${PATH:-/usr/local/bin:/usr/bin:/bin}:/usr/local/sbin:/usr/sbin:/sbin"
+export PATH
 
 # ---------- Idioma / Language ----------
 lang=en
@@ -18,7 +20,7 @@ msg() {
     if [ "$#" -ge 2 ]; then _en=$2; shift 2; else _en=$1; shift 1; fi
     if [ "$lang" = es ]; then _fmt=$_es; else _fmt=$_en; fi
     # shellcheck disable=SC2059
-    printf "$_fmt" "$@"
+    printf -- "$_fmt" "$@"
 }
 log()  { printf '\033[1;34m==>\033[0m '; msg "$@"; printf '\n'; }
 warn() { printf '\033[1;33m!!\033[0m ' >&2; msg "$@" >&2; printf '\n' >&2; }
@@ -42,6 +44,8 @@ Opciones:
   --check                Comprueba scripts, XML y Rust sin instalar
   --restore ID           Restaura los dotfiles de un backup
   --restore-net ID       Restaura la configuración de red de un backup
+  --only-dots            Solo despliega dotfiles (sin deps, sin sistema, sin build)
+  --dir RUTA             Directorio destino para --only-dots (por defecto ~)
   -h, --help             Muestra esta ayuda
 
 Variables: CARGO, CARGO_TARGET_DIR, DOTFILES_REPO, DOTFILES_DIR,
@@ -64,6 +68,8 @@ Options:
   --check                Check scripts, XML and Rust without installing
   --restore ID           Restore dotfiles from a backup
   --restore-net ID       Restore network configuration from a backup
+  --only-dots            Deploy dotfiles only (no deps, no system, no build)
+  --dir PATH             Target directory for --only-dots (default ~)
   -h, --help             Show this help
 
 Variables: CARGO, CARGO_TARGET_DIR, DOTFILES_REPO, DOTFILES_DIR,
@@ -73,7 +79,8 @@ EOF
 }
 
 # ---------- Rutas XDG / XDG paths ----------
-home=${HOME:-}
+orig_home=${HOME:-}
+home=$orig_home
 config_dir=${XDG_CONFIG_HOME:-$home/.config}
 data_dir=${XDG_DATA_HOME:-$home/.local/share}
 cache_dir=${XDG_CACHE_HOME:-$home/.cache}
@@ -92,44 +99,120 @@ dry=no
 check=no
 restore_id=
 restore_net_id=
+dir_given=no
+dir_arg=
 
-while [ "$#" -gt 0 ]; do
-    case "$1" in
-        --restore)
-            [ "$#" -ge 2 ] || die 'Uso: sh install.sh --restore ID' 'Usage: sh install.sh --restore ID'
-            restore_id=$2; shift ;;
-        --restore-net)
-            [ "$#" -ge 2 ] || die 'Uso: sh install.sh --restore-net ID' 'Usage: sh install.sh --restore-net ID'
-            restore_net_id=$2; shift ;;
-        --full) mode=full ;;
-        --no-deps) want_deps=no ;;
-        --no-system) want_system=no ;;
-        --enable-network) force_net=yes ;;
-        --with-infinite) infinite=yes; mode=dotfiles ;;
-        --without-infinite) infinite=no; mode=dotfiles ;;
-        --dry-run) dry=yes ;;
-        --check) check=yes ;;
-        -h|--help) usage; exit 0 ;;
-        --) ;;
-        *) die "Opción desconocida / unknown option: $1" "Opción desconocida / unknown option: $1" ;;
-    esac
-    shift
-done
+parse_args() {
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --restore)
+                [ "$#" -ge 2 ] || die 'Uso: sh install.sh --restore ID' 'Usage: sh install.sh --restore ID'
+                restore_id=$2; shift ;;
+            --restore-net)
+                [ "$#" -ge 2 ] || die 'Uso: sh install.sh --restore-net ID' 'Usage: sh install.sh --restore-net ID'
+                restore_net_id=$2; shift ;;
+            --full) mode=full ;;
+            --no-deps) want_deps=no ;;
+            --no-system) want_system=no ;;
+            --enable-network) force_net=yes ;;
+            --with-infinite) infinite=yes; mode=dotfiles ;;
+            --without-infinite) infinite=no; mode=dotfiles ;;
+            --dry-run) dry=yes ;;
+            --check) check=yes ;;
+            --only-dots) mode=dotfiles; want_deps=no; want_system=no; infinite=no ;;
+            --dir)
+                [ "$#" -ge 2 ] || die 'Uso: --dir RUTA' 'Usage: --dir PATH'
+                dir_given=yes
+                dir_arg=$2
+                shift ;;
+            -h|--help) usage; exit 0 ;;
+            --) shift; break ;;
+            *) die "Opción desconocida / unknown option: $1" "Opción desconocida / unknown option: $1" ;;
+        esac
+        shift
+    done
+}
+parse_args "$@"
 
 [ "$mode" = full ] || { want_deps=no; want_system=no; }
+if [ "$dir_given" = yes ] && [ "$mode" = full ]; then
+    die '--dir requiere --only-dots (o un modo solo-dotfiles).' \
+        '--dir requires --only-dots (or a dotfiles-only mode).'
+fi
 
-[ -n "$home" ] && [ -d "$home" ] || die 'HOME no está definido.' 'HOME is not set.'
-[ -w "$home" ] || die 'No puedo escribir en HOME.' 'Cannot write to HOME.'
+isolated=no
+if [ "$dir_given" = yes ]; then
+    [ -n "$dir_arg" ] || die 'Ruta --dir vacía.' 'Empty --dir path.'
+    case "$dir_arg" in
+        /*) home=$dir_arg ;;
+        *)  home=$(pwd 2>/dev/null || printf '.')/$dir_arg ;;
+    esac
+    if [ "$dry" = no ] && [ "$check" = no ]; then
+        mkdir -p "$home" 2>/dev/null || die "No puedo crear el directorio: $home" "Cannot create directory: $home"
+        home=$(CDPATH='' cd -- "$home" 2>/dev/null && pwd) ||
+            die "No puedo acceder al directorio: $dir_arg" "Cannot access directory: $dir_arg"
+    fi
+    while [ "$home" != / ] && [ "${home%/}" != "$home" ]; do home=${home%/}; done
+    [ -n "$home" ] || home=/
+    [ "$home" = "$orig_home" ] || isolated=yes
+    config_dir=$home/.config
+    data_dir=$home/.local/share
+    cache_dir=$home/.cache
+    state_base=$home/.local/state
+    bin_dir=$home/.local/bin
+    state="$state_base/poemwc/backups"
+    netstate="$state_base/poemwc/network"
+    if [ "$dry" = no ] && [ "$check" = no ]; then
+        [ -w "$home" ] || die 'No puedo escribir en el directorio destino.' 'Cannot write to target directory.'
+    fi
+else
+    [ -n "$home" ] && [ -d "$home" ] || die 'HOME no está definido.' 'HOME is not set.'
+    if [ "$dry" = no ] && [ "$check" = no ]; then
+        [ -w "$home" ] || die 'No puedo escribir en HOME.' 'Cannot write to HOME.'
+    fi
+fi
+
+# Ejecuta una función/comando con el HOME/XDG del destino (aislamiento para --dir).
+run_target() (
+    HOME=$home
+    XDG_CONFIG_HOME=$config_dir
+    XDG_DATA_HOME=$data_dir
+    XDG_CACHE_HOME=$cache_dir
+    XDG_STATE_HOME=$state_base
+    export HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME
+    if [ "$isolated" = yes ]; then
+        unset WAYLAND_DISPLAY DISPLAY DBUS_SESSION_BUS_ADDRESS DBUS_SESSION_BUS_PID
+    fi
+    if [ -n "$orig_home" ] && [ "$orig_home" != "$home" ] && [ -z "${PYTHONUSERBASE:-}" ]; then
+        PYTHONUSERBASE="$orig_home/.local"
+        export PYTHONUSERBASE
+    fi
+    if [ "$isolated" = yes ] && [ -n "$orig_home" ] && [ -d "$orig_home/.local/bin" ]; then
+        case ":$PATH:" in
+            *":$orig_home/.local/bin:"*) ;;
+            *) PATH="$PATH:$orig_home/.local/bin"; export PATH ;;
+        esac
+    fi
+    "$@"
+)
 
 # ---------- Privilegios / Privileges ----------
-# Detecta y usa el mejor método de escalado de privilegios disponible.
-# Orden de preferencia: root directo > sudo > doas > pkexec > su -c
-# sudo es el estándar en la mayoría de distros Linux; doas en OpenBSD/Alpine.
+# Orden de preferencia: root directo > doas (Alpine/OpenBSD) > sudo > doas > pkexec > su
 get_priv_cmd() {
     if [ "$(id -u)" -eq 0 ]; then
         printf 'exec'
         return 0
     fi
+    # Alpine y OpenBSD: preferir doas si existe
+    case "${distro:-}" in
+        alpine|openbsd)
+            if command -v doas >/dev/null 2>&1; then
+                printf 'doas'
+                return 0
+            fi
+            ;;
+    esac
+    # Resto: sudo si existe, si no doas
     if command -v sudo >/dev/null 2>&1; then
         printf 'sudo'
         return 0
@@ -181,6 +264,22 @@ have_priv() {
         command -v doas >/dev/null 2>&1 ||
         command -v pkexec >/dev/null 2>&1 ||
         command -v su >/dev/null 2>&1
+}
+
+resolve_cmd() {
+    _rc_name=$1
+    _rc_path=$(command -v "$_rc_name" 2>/dev/null || :)
+    if [ -n "$_rc_path" ]; then
+        printf '%s\n' "$_rc_path"
+        return 0
+    fi
+    for _rc_p in "/usr/bin/$_rc_name" "/usr/sbin/$_rc_name" "/bin/$_rc_name" "/sbin/$_rc_name"; do
+        if [ -x "$_rc_p" ]; then
+            printf '%s\n' "$_rc_p"
+            return 0
+        fi
+    done
+    return 1
 }
 
 # ---------- Temp seguro / Safe temp ----------
@@ -456,13 +555,13 @@ enable_alpine_community() {
         return 1
     }
     log "Habilitando Alpine community / enabling Alpine community: $_repo"
-    if priv sh -c "printf '%s\n' '$_repo' >> /etc/apk/repositories"; then
+    if priv sh -c 'printf "%s\n" "$1" >> /etc/apk/repositories' sh "$_repo"; then
         priv apk update || warn 'apk update falló tras añadir community.' 'apk update failed after enabling community.'
     else
         warn 'No se pudo escribir /etc/apk/repositories (faltan permisos).' \
              'Could not write /etc/apk/repositories (missing permissions).'
-        warn 'Añade manualmente / add manually: echo '"$_repo"' | sudo tee -a /etc/apk/repositories' \
-             'Then run: sudo apk update'
+        warn 'Añade manualmente / add manually: echo '"$_repo"' | doas tee -a /etc/apk/repositories' \
+             'Then run: doas apk update'
         return 1
     fi
 }
@@ -502,8 +601,9 @@ bootstrap_remote() {
         pkg_install_many $_need || :
     fi
 
-    _tmp=$(safe_mktemp "poemwc-bootstrap")
-    trap 'rm -rf "$_tmp"' EXIT HUP INT TERM
+    _tmp=$(safe_mktemp "poemwc-bootstrap") ||
+        die 'No se pudo crear el temporal de descarga.' 'Could not create download temp directory.'
+    trap 'rm -rf "$_tmp"' 0 HUP INT TERM
 
     # Intentar clonar con git (obtiene historial completo y subdirectorios).
     # Si falla, caer al tarball como respaldo.
@@ -552,7 +652,7 @@ bootstrap_remote() {
     fi
     mv "$_src" "$_dest" || die "No se pudo instalar en $_dest" "Could not install to $_dest"
     rm -rf "$_tmp"
-    trap - EXIT HUP INT TERM
+    trap - 0 HUP INT TERM
     exec env POEMWC_BOOTSTRAPPED=yes sh "$_dest/install.sh" "$@"
 }
 
@@ -602,13 +702,34 @@ preflight() {
 run_checks() {
     _fail=0
     log 'Comprobando scripts...' 'Checking scripts...'
-    for _f in "$root/install.sh" "$root"/.config/labwc/*.sh "$root"/.config/labwc/scripts/*.sh "$root"/.local/bin/*; do
+    for _f in "$root/install.sh" \
+        "$root/labwc-infinite/install.sh" "$root/labwc-infinite/tests/headless.sh" \
+        "$root"/.config/labwc/*.sh "$root"/.config/labwc/autostart \
+        "$root"/.config/labwc/scripts/*.sh "$root"/.local/bin/*; do
         [ -f "$_f" ] || continue
+        _kind=sh
         case "$_f" in
-            *.sh|*/install.sh|*/.local/bin/*) ;;
-            *) continue ;;
+            *.py) _kind=python ;;
+            */.local/bin/*)
+                _first=$(head -n 1 "$_f" 2>/dev/null || :)
+                case "$_first" in
+                    *python*) _kind=python ;;
+                    *sh*) _kind=sh ;;
+                    *) continue ;;
+                esac ;;
         esac
-        if sh -n "$_f" 2>/dev/null; then
+        if [ "$_kind" = python ]; then
+            if ! command -v python3 >/dev/null 2>&1; then
+                printf '   [ ] %s (python3 no disponible / unavailable)\n' "${_f#"$root"/}"
+                continue
+            fi
+            if python3 -c 'import sys; compile(open(sys.argv[1], "rb").read(), sys.argv[1], "exec")' "$_f" 2>/dev/null; then
+                printf '   [ok] %s\n' "${_f#"$root"/}"
+            else
+                printf '   [!!] %s\n' "${_f#"$root"/}"
+                _fail=1
+            fi
+        elif sh -n "$_f" 2>/dev/null; then
             printf '   [ok] %s\n' "${_f#"$root"/}"
         else
             printf '   [!!] %s\n' "${_f#"$root"/}"
@@ -618,7 +739,8 @@ run_checks() {
 
     log 'Comprobando XML...' 'Checking XML...'
     if command -v xmllint >/dev/null 2>&1; then
-        for _f in "$root"/.config/labwc/*.xml "$root"/.config/labwc/conf.d/*.xml; do
+        for _f in "$root"/.config/labwc/*.xml "$root"/.config/labwc/conf.d/*.xml \
+            "$root"/.config/fontconfig/*.xml "$root"/.config/fontconfig/conf.d/*.xml; do
             [ -f "$_f" ] || continue
             if xmllint --noout "$_f" 2>/dev/null; then
                 printf '   [ok] %s\n' "${_f#"$root"/}"
@@ -630,6 +752,55 @@ run_checks() {
     else
         warn 'xmllint no está instalado; se omite la validación XML.' \
              'xmllint is not installed; skipping XML validation.'
+    fi
+
+    log 'Comprobando JSON...' 'Checking JSON...'
+    if command -v python3 >/dev/null 2>&1; then
+        for _f in "$root"/.config/waybar/*.json "$root"/.config/waybar/*.jsonc \
+            "$root"/.config/waybar/*/*.json "$root"/.config/waybar/*/*.jsonc; do
+            [ -f "$_f" ] || continue
+            if python3 -c '
+import json, sys
+s = open(sys.argv[1], encoding="utf-8").read()
+out, i, n, instr, esc = [], 0, len(s), False, False
+while i < n:
+    c = s[i]
+    if instr:
+        out.append(c)
+        if esc:
+            esc = False
+        elif c == chr(92):
+            esc = True
+        elif c == "\"":
+            instr = False
+        i += 1
+    elif c == "\"":
+        instr = True
+        out.append(c)
+        i += 1
+    elif c == "/" and i + 1 < n and s[i + 1] == "/":
+        i += 2
+        while i < n and s[i] != chr(10) and s[i] != chr(13):
+            i += 1
+    elif c == "/" and i + 1 < n and s[i + 1] == "*":
+        i += 2
+        while i + 1 < n and not (s[i] == "*" and s[i + 1] == "/"):
+            i += 1
+        i += 2
+    else:
+        out.append(c)
+        i += 1
+json.loads("".join(out))
+' "$_f" 2>/dev/null; then
+                printf '   [ok] %s\n' "${_f#"$root"/}"
+            else
+                printf '   [!!] %s\n' "${_f#"$root"/}"
+                _fail=1
+            fi
+        done
+    else
+        warn 'python3 no está instalado; se omite la validación JSON.' \
+             'python3 is not installed; skipping JSON validation.'
     fi
 
     if [ -s "$root/share/poemwc/poem.txt" ]; then
@@ -1057,8 +1228,8 @@ build_cava() {
         *)
             return 1 ;;
     esac
-    _ctmp=$(safe_mktemp "poemwc-cava")
-    trap 'rm -rf "$_ctmp"' EXIT HUP INT TERM
+    _ctmp=$(safe_mktemp "poemwc-cava") || return 1
+    trap 'rm -rf "$_ctmp"' 0 HUP INT TERM
     _jobs=$(nproc 2>/dev/null || echo 2)
     _log="$cache_dir/poemwc/cava-build.log"
     mkdir -p "${_log%/*}"
@@ -1066,13 +1237,13 @@ build_cava() {
          cd "$_ctmp/cava" && ./autogen.sh && ./configure &&
          make -j"$_jobs" && priv make install ) >"$_log" 2>&1; then
         rm -rf "$_ctmp"
-        trap - EXIT HUP INT TERM
+        trap - 0 HUP INT TERM
         return 0
     fi
     warn 'Falló la compilación de cava; revisa el log.' 'cava build failed; see the log.'
     tail -n 20 "$_log" >&2 2>/dev/null || :
     rm -rf "$_ctmp"
-    trap - EXIT HUP INT TERM
+    trap - 0 HUP INT TERM
     return 1
 }
 
@@ -1213,8 +1384,8 @@ setup_audio() {
                 done
                 # Also enable system-level services if they exist
                 for _s in pipewire wireplumber; do
-                    systemctl enable "$_s" >/dev/null 2>&1 || :
-                    systemctl start "$_s" >/dev/null 2>&1 || :
+                    priv systemctl enable "$_s" >/dev/null 2>&1 || :
+                    priv systemctl start "$_s" >/dev/null 2>&1 || :
                 done
             fi ;;
         openrc)
@@ -1254,12 +1425,12 @@ setup_audio() {
                  'Unknown init: configure dbus/seatd manually.' ;;
     esac
     if command -v amixer >/dev/null 2>&1; then
-        amixer sset Master unmute >/dev/null 2>&1 || true
-        amixer sset Speaker unmute >/dev/null 2>&1 || true
-        amixer sset Headphone unmute >/dev/null 2>&1 || true
+        amixer sset Master unmute >/dev/null 2>&1 || :
+        amixer sset Speaker unmute >/dev/null 2>&1 || :
+        amixer sset Headphone unmute >/dev/null 2>&1 || :
     fi
     if command -v wpctl >/dev/null 2>&1; then
-        wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 >/dev/null 2>&1 || true
+        wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 >/dev/null 2>&1 || :
     fi
     log 'Audio y grupos listos / audio and groups ready.'
 }
@@ -1313,65 +1484,110 @@ setup_bluetooth() {
     log 'Bluetooth listo / ready.'
 }
 
-# Configura regla passwordless para poem-service manage bluetooth
+# Configura reglas passwordless para poem-service (sudoers y doas según disponibilidad)
 setup_bluetooth_privileges() {
     [ "${dry:-no}" = no ] || return 0
     _me=$(id -un)
+    case "$_me" in
+        ''|*[!A-Za-z0-9._-]*)
+            warn 'Nombre de usuario no válido para reglas de privilegios.' \
+                 'Username not valid for privilege rules.'
+            return 0 ;;
+    esac
     _svc_name=$(svc_name bt 2>/dev/null || echo bluetooth)
+    _systemctl_bin=$(resolve_cmd systemctl 2>/dev/null || :)
+    _rc_service_bin=$(resolve_cmd rc-service 2>/dev/null || :)
+    _rc_update_bin=$(resolve_cmd rc-update 2>/dev/null || :)
+    _rfkill_bin=$(resolve_cmd rfkill 2>/dev/null || :)
 
-    # sudo
-    if command -v sudo >/dev/null 2>&1; then
-        _sudoers="/etc/sudoers.d/poemwc-bluetooth"
-        priv sh -c "printf '%s ALL=(ALL) NOPASSWD: /usr/bin/systemctl start %s, /usr/bin/systemctl stop %s, /usr/bin/systemctl restart %s, /usr/bin/systemctl enable %s, /usr/bin/systemctl disable %s, /usr/bin/systemctl status %s\n' \
-            '$_me' '$_svc_name' '$_svc_name' '$_svc_name' '$_svc_name' '$_svc_name' '$_svc_name' > '$_sudoers' 2>/dev/null && \
-        printf '%s ALL=(ALL) NOPASSWD: /usr/sbin/rc-service %s start, /usr/sbin/rc-service %s stop, /usr/sbin/rc-service %s restart, /usr/sbin/rc-update add %s default, /usr/sbin/rc-update del %s default, /usr/sbin/rc-service %s status\n' \
-            '$_me' '$_svc_name' '$_svc_name' '$_svc_name' '$_svc_name' '$_svc_name' '$_svc_name' >> '$_sudoers' 2>/dev/null && \
-        chmod 440 '$_sudoers' 2>/dev/null" || :
-    fi
+    if [ -n "$_systemctl_bin$_rc_service_bin$_rc_update_bin$_rfkill_bin" ]; then
+        _rules_tmp=$(mktemp) || {
+            warn 'No se pudo crear archivo temporal para reglas.' \
+                 'Could not create temporary file for rules.'
+            return 0
+        }
 
-    # doas
-    if command -v doas >/dev/null 2>&1; then
-        _doas_conf="/etc/doas.conf"
-        # Orden de args para rc-service: <servicio> <acción> (ej: bluetooth start)
-        # systemctl usa: <acción> <servicio> (ej: start bluetooth)
-        case "$init" in
-            openrc)
-                _rules="
-permit nopass $_me as root cmd systemctl args start $_svc_name
-permit nopass $_me as root cmd systemctl args stop $_svc_name
-permit nopass $_me as root cmd systemctl args restart $_svc_name
-permit nopass $_me as root cmd systemctl args enable $_svc_name
-permit nopass $_me as root cmd systemctl args disable $_svc_name
-permit nopass $_me as root cmd systemctl args status $_svc_name
-permit nopass $_me as root cmd rc-service args $_svc_name start
-permit nopass $_me as root cmd rc-service args $_svc_name stop
-permit nopass $_me as root cmd rc-service args $_svc_name restart
-permit nopass $_me as root cmd rc-service args $_svc_name status
-permit nopass $_me as root cmd rc-update args add $_svc_name default
-permit nopass $_me as root cmd rc-update args del $_svc_name default
-"
-                ;;
-            *)
-                _rules="
-permit nopass $_me as root cmd systemctl args start $_svc_name
-permit nopass $_me as root cmd systemctl args stop $_svc_name
-permit nopass $_me as root cmd systemctl args restart $_svc_name
-permit nopass $_me as root cmd systemctl args enable $_svc_name
-permit nopass $_me as root cmd systemctl args disable $_svc_name
-permit nopass $_me as root cmd systemctl args status $_svc_name
-permit nopass $_me as root cmd rc-service args start $_svc_name
-permit nopass $_me as root cmd rc-service args stop $_svc_name
-permit nopass $_me as root cmd rc-service args restart $_svc_name
-permit nopass $_me as root cmd rc-service args status $_svc_name
-permit nopass $_me as root cmd rc-update args add $_svc_name default
-permit nopass $_me as root cmd rc-update args del $_svc_name default
-"
-                ;;
-        esac
-        printf '%s\n' "$_rules" | while IFS= read -r _rule; do
-            [ -z "$_rule" ] && continue
-            grep -qxF "$_rule" "$_doas_conf" 2>/dev/null || priv sh -c "echo '$_rule' >> '$_doas_conf'" 2>/dev/null || :
-        done
+        # sudo
+        if command -v sudo >/dev/null 2>&1; then
+            : > "$_rules_tmp"
+            if [ -n "$_systemctl_bin" ]; then
+                for _act in start stop restart enable disable status; do
+                    printf '%s ALL=(ALL) NOPASSWD: %s %s %s\n' \
+                        "$_me" "$_systemctl_bin" "$_act" "$_svc_name" >> "$_rules_tmp"
+                done
+            fi
+            if [ -n "$_rc_service_bin" ]; then
+                for _act in start stop restart status; do
+                    printf '%s ALL=(ALL) NOPASSWD: %s %s %s\n' \
+                        "$_me" "$_rc_service_bin" "$_svc_name" "$_act" >> "$_rules_tmp"
+                done
+            fi
+            if [ -n "$_rc_update_bin" ]; then
+                for _act in add del; do
+                    printf '%s ALL=(ALL) NOPASSWD: %s %s %s default\n' \
+                        "$_me" "$_rc_update_bin" "$_act" "$_svc_name" >> "$_rules_tmp"
+                done
+            fi
+            if [ -n "$_rfkill_bin" ]; then
+                printf '%s ALL=(ALL) NOPASSWD: %s unblock bluetooth\n' \
+                    "$_me" "$_rfkill_bin" >> "$_rules_tmp"
+            fi
+            if [ -s "$_rules_tmp" ]; then
+                _visudo=$(command -v visudo 2>/dev/null || :)
+                if [ -z "$_visudo" ] && [ -x /usr/sbin/visudo ]; then _visudo=/usr/sbin/visudo; fi
+                if [ -z "$_visudo" ] && [ -x /sbin/visudo ]; then _visudo=/sbin/visudo; fi
+                if [ -n "$_visudo" ] && ! "$_visudo" -cf "$_rules_tmp" >/dev/null 2>&1; then
+                    warn 'Regla sudoers inválida; no se instala.' \
+                         'Invalid sudoers rule; not installing.'
+                else
+                    priv install -m 0440 "$_rules_tmp" /etc/sudoers.d/poemwc-bluetooth 2>/dev/null ||
+                        warn 'No se pudo escribir la regla sudoers.' \
+                             'Could not write the sudoers rule.'
+                fi
+            fi
+        fi
+
+        # doas
+        if command -v doas >/dev/null 2>&1; then
+            _doas_conf=/etc/doas.conf
+            : > "$_rules_tmp"
+            if [ -n "$_systemctl_bin" ]; then
+                for _act in start stop restart enable disable status; do
+                    printf 'permit nopass %s as root cmd %s args %s %s\n' \
+                        "$_me" "$_systemctl_bin" "$_act" "$_svc_name" >> "$_rules_tmp"
+                done
+            fi
+            if [ -n "$_rc_service_bin" ]; then
+                for _act in start stop restart status; do
+                    printf 'permit nopass %s as root cmd %s args %s %s\n' \
+                        "$_me" "$_rc_service_bin" "$_svc_name" "$_act" >> "$_rules_tmp"
+                done
+            fi
+            if [ -n "$_rc_update_bin" ]; then
+                for _act in add del; do
+                    printf 'permit nopass %s as root cmd %s args %s %s default\n' \
+                        "$_me" "$_rc_update_bin" "$_act" "$_svc_name" >> "$_rules_tmp"
+                done
+            fi
+            if [ -n "$_rfkill_bin" ]; then
+                printf 'permit nopass %s as root cmd %s args unblock bluetooth\n' \
+                    "$_me" "$_rfkill_bin" >> "$_rules_tmp"
+            fi
+            if [ -s "$_rules_tmp" ]; then
+                priv sh -c '
+                    conf=$1
+                    rules=$2
+                    umask 077
+                    [ -f "$conf" ] || : > "$conf"
+                    while IFS= read -r rule; do
+                        [ -n "$rule" ] || continue
+                        grep -qxF "$rule" "$conf" 2>/dev/null || printf "%s\n" "$rule" >> "$conf"
+                    done < "$rules"
+                ' sh /etc/doas.conf "$_rules_tmp" 2>/dev/null || :
+            fi
+        fi
+
+        rm -f "$_rules_tmp"
     fi
 }
 
@@ -1429,6 +1645,76 @@ ensure_path() {
 }
 
 # ---------- pywal inicial y colores ----------
+# Sustituye solo la sección ini indicada, conservando el resto del archivo.
+merge_ini_section() {
+    _mi_dest=$1
+    _mi_src=$2
+    _mi_hdr=$3
+    [ -f "$_mi_dest" ] && [ -s "$_mi_src" ] || return 0
+
+    _mi_sec=$(mktemp "$_mi_dest.sec.XXXXXX") || return 1
+    _mi_tmp=$(mktemp "$_mi_dest.XXXXXX") || { rm -f "$_mi_sec"; return 1; }
+
+    if ! awk -v hdr="$_mi_hdr" '
+        $0 == hdr { inside = 1; print; next }
+        inside && /^\[/ { exit }
+        inside { print }
+    ' "$_mi_src" > "$_mi_sec"; then
+        rm -f "$_mi_sec" "$_mi_tmp"
+        return 1
+    fi
+    if [ ! -s "$_mi_sec" ]; then
+        rm -f "$_mi_sec" "$_mi_tmp"
+        return 0
+    fi
+    if ! awk -v hdr="$_mi_hdr" -v secfile="$_mi_sec" '
+        BEGIN {
+            while ((getline line < secfile) > 0)
+                sec = sec line "\n"
+            close(secfile)
+            done = 0
+            skipping = 0
+        }
+        $0 == hdr {
+            if (!done) {
+                printf "%s", sec
+                done = 1
+                skipping = 1
+                next
+            }
+        }
+        skipping && /^\[/ { skipping = 0 }
+        skipping { next }
+        { print }
+        END {
+            if (!done)
+                printf "%s", sec
+        }
+    ' "$_mi_dest" > "$_mi_tmp"; then
+        rm -f "$_mi_sec" "$_mi_tmp"
+        return 1
+    fi
+    rm -f "$_mi_sec"
+    chmod 644 "$_mi_tmp" 2>/dev/null || :
+    mv -f "$_mi_tmp" "$_mi_dest" || { rm -f "$_mi_tmp"; return 1; }
+}
+
+# Corrige el encabezado legado [colors-dark] de colors-foot.ini sin sed -i.
+fix_foot_ini() {
+    _ff=$1
+    [ -f "$_ff" ] || return 0
+    _fl=$(sed -n '1p' "$_ff" 2>/dev/null || :)
+    [ "$_fl" = "[colors-dark]" ] || return 0
+    _ft=$(mktemp "$_ff.XXXXXX") || return 1
+    if sed '1s/^\[colors-dark\]$/\[colors\]/' "$_ff" > "$_ft"; then
+        chmod 644 "$_ft" 2>/dev/null || :
+        mv -f "$_ft" "$_ff" || { rm -f "$_ft"; return 1; }
+    else
+        rm -f "$_ft"
+        return 1
+    fi
+}
+
 find_wallpaper() {
     _dir="$home/Pictures/Wallpapers"
     mkdir -p "$_dir"
@@ -1462,29 +1748,46 @@ init_pywal() {
     # Leer modo de paleta persistido (original/vivid/inverted)
     _palette_mode="original"
     [ ! -r "$cache_dir/wal/palette-mode" ] || read -r _palette_mode < "$cache_dir/wal/palette-mode" 2>/dev/null || _palette_mode="original"
+    case "$_palette_mode" in
+        vivid) ;;
+        *) _palette_mode=original ;;
+    esac
 
-    # Detectar wallpaper actual: 1) poem-wallpaper (guardado por wallpaper-selector), 2) wal cache, 3) swaybg actual, 4) Pictures/Wallpapers, 5) default
-    if [ ! -s "$cache_dir/wal/poem-wallpaper" ]; then
-        _wall=
-        # 1. Ver si hay wallpaper guardado por wallpaper-selector
-        [ ! -r "$cache_dir/wal/poem-wallpaper" ] || read -r _wall < "$cache_dir/wal/poem-wallpaper" 2>/dev/null || _wall=
-        # 2. Ver cache de wal
-        [ -n "$_wall" ] || { [ ! -r "$cache_dir/wal/wal" ] || read -r _wall < "$cache_dir/wal/wal" 2>/dev/null || _wall=; }
-        # 3. Intentar detectar wallpaper actual de swaybg (si está corriendo)
-        [ -n "$_wall" ] || _wall=$(pgrep -x swaybg >/dev/null 2>&1 && ps -eo args= -C swaybg 2>/dev/null | head -1 | sed -n 's/.*-i //p' | sed 's/ .*//') || _wall=
-        [ -f "$_wall" ] || _wall=
-        # 4. Buscar en directorio de wallpapers
-        [ -n "$_wall" ] || _wall=$(find_wallpaper || make_default_wallpaper || :)
-        [ -n "$_wall" ] && printf '%s\n' "$_wall" > "$cache_dir/wal/poem-wallpaper"
+    # Detectar wallpaper actual: 1) poem-wallpaper, 2) wal cache, 3) swaybg actual, 4) Pictures/Wallpapers, 5) default
+    _wall=
+    if [ -r "$cache_dir/wal/poem-wallpaper" ]; then
+        read -r _wall < "$cache_dir/wal/poem-wallpaper" 2>/dev/null || _wall=
     fi
-    # vivid/inverted deben regenerarse siempre para no quedarse con una paleta
-    # original cacheada; en original basta con reutilizar la caché existente.
-    if [ "$_palette_mode" = original ] && [ -s "$cache_dir/wal/colors-waybar.css" ]; then
+    if [ -z "$_wall" ] || [ ! -f "$_wall" ]; then
+        if [ -r "$cache_dir/wal/wal" ]; then
+            read -r _wall < "$cache_dir/wal/wal" 2>/dev/null || _wall=
+        fi
+    fi
+    if [ -z "$_wall" ] || [ ! -f "$_wall" ]; then
+        if [ "$isolated" = no ]; then
+            _wall=$(pgrep -x swaybg >/dev/null 2>&1 &&
+                ps -eo args= -C swaybg 2>/dev/null | head -n1 | sed -n 's/.*-i //p' | sed 's/ .*//') || _wall=
+        fi
+    fi
+    if [ -z "$_wall" ] || [ ! -f "$_wall" ]; then
+        _wall=$(find_wallpaper 2>/dev/null || make_default_wallpaper 2>/dev/null || :)
+    fi
+    if [ -n "$_wall" ] && [ -f "$_wall" ]; then
+        printf '%s\n' "$_wall" > "$cache_dir/wal/poem-wallpaper"
+    fi
+
+    # vivid debe regenerarse siempre; en original se reutiliza la caché solo si
+    # está completa y usa las plantillas actuales (cava con fondo default, foot [colors]).
+    if [ "$_palette_mode" = original ] && [ -s "$cache_dir/wal/colors-waybar.css" ] &&
+       [ -s "$cache_dir/wal/colors-cava.ini" ] &&
+       grep -q "background = 'default'" "$cache_dir/wal/colors-cava.ini" 2>/dev/null &&
+       [ -s "$cache_dir/wal/colors-foot.ini" ] &&
+       [ "$(sed -n '1p' "$cache_dir/wal/colors-foot.ini" 2>/dev/null || :)" = "[colors]" ] &&
+       [ -s "$cache_dir/wal/colors-fuzzel.ini" ]; then
         return 0
     fi
     have_wal || { warn 'pywal no disponible: se usan colores de respaldo.' 'pywal unavailable: using fallback colors.'; return 0; }
-    _wall=$(cat "$cache_dir/wal/poem-wallpaper" 2>/dev/null || find_wallpaper || make_default_wallpaper || :)
-    [ -n "$_wall" ] || { warn 'Sin wallpaper para inicializar pywal.' 'No wallpaper to initialize pywal.'; return 0; }
+    [ -n "$_wall" ] && [ -f "$_wall" ] || { warn 'Sin wallpaper para inicializar pywal.' 'No wallpaper to initialize pywal.'; return 0; }
     log "Inicializando pywal con / with: $_wall (modo: $_palette_mode)"
     _selector="$config_dir/labwc/wallpaper-selector.sh"
     if [ -x "$_selector" ] && "$_selector" --palette-only "$_wall" >/dev/null 2>&1; then
@@ -1512,17 +1815,23 @@ apply_pywal() {
     if [ ! -s "$_cache/colors-foot.ini" ]; then
         printf '[colors]\nbackground=141417\nforeground=e6e6eb\n' > "$_cache/colors-foot.ini"
     fi
+    # Asegurar que colors-foot.ini use [colors] (no [colors-dark] de plantilla interna de pywal).
+    fix_foot_ini "$_cache/colors-foot.ini" || :
     if [ ! -s "$_cache/labwc-themerc" ] && [ -f "$config_dir/labwc/themerc" ]; then
         cp "$config_dir/labwc/themerc" "$_cache/labwc-themerc"
     fi
     _f="$config_dir/fuzzel/fuzzel.ini"
-    if [ -s "$_cache/colors-fuzzel.ini" ] && grep -q '^\[colors\]' "$_cache/colors-fuzzel.ini" && [ -f "$_f" ]; then
-        _tmp=$(mktemp "$_f.XXXXXX")
-        awk '/^\[colors\]/{exit} {print}' "$_f" > "$_tmp"
-        sed -n '/^\[colors\]/,$p' "$_cache/colors-fuzzel.ini" >> "$_tmp"
-        mv -f "$_tmp" "$_f"
+    if [ -s "$_cache/colors-fuzzel.ini" ] && grep -q '^\[colors\]' "$_cache/colors-fuzzel.ini"; then
+        merge_ini_section "$_f" "$_cache/colors-fuzzel.ini" '[colors]' || :
     fi
-    ln -sfn "$_cache/labwc-themerc" "$data_dir/themes/sin-bordes/openbox-3/themerc"
+    # cava: actualizar sección [color] in-place
+    _cava_f="$config_dir/cava/config"
+    if [ -s "$_cache/colors-cava.ini" ] && grep -q '^\[color\]' "$_cache/colors-cava.ini"; then
+        merge_ini_section "$_cava_f" "$_cache/colors-cava.ini" '[color]' || :
+    fi
+    if [ -s "$_cache/labwc-themerc" ]; then
+        ln -sfn "$_cache/labwc-themerc" "$data_dir/themes/sin-bordes/openbox-3/themerc"
+    fi
     [ ! -x "$bin_dir/wal-waybar" ] || "$bin_dir/wal-waybar" --no-reload || :
     [ ! -x "$bin_dir/fuente-aplicar" ] || "$bin_dir/fuente-aplicar" --no-reload || :
 }
@@ -1666,8 +1975,9 @@ fi
 # =====================================================================
 # Stage temporal / staging
 # =====================================================================
-stage=$(safe_mktemp "poemwc-stage")
-trap 'rm -rf "$stage"' EXIT HUP INT TERM
+stage=$(safe_mktemp "poemwc-stage") ||
+    die 'No se pudo crear el directorio de staging.' 'Could not create staging directory.'
+trap 'rm -rf "$stage"' 0 HUP INT TERM
 
 # Copiar estructura base solo si existe en origen
 [ -d "$root/.config" ] && cp -R "$root/.config" "$stage/"
@@ -1753,7 +2063,9 @@ fi
 
 # Validar XML / validate XML
 if command -v xmllint >/dev/null 2>&1; then
-    for _x in "$stage/.config/labwc/rc.xml" "$stage/.config/labwc/menu.xml" "$stage"/.config/labwc/conf.d/*.xml; do
+    for _x in "$stage/.config/labwc/rc.xml" "$stage/.config/labwc/menu.xml" \
+        "$stage"/.config/labwc/conf.d/*.xml "$stage"/.config/fontconfig/conf.d/*.xml \
+        "$stage"/.config/fontconfig/*.xml; do
         [ -f "$_x" ] || continue
         xmllint --noout "$_x" || die "XML inválido / invalid XML: $_x"
     done
@@ -1784,10 +2096,12 @@ EOF
 fi
 
 _f="$stage/.config/fuzzel/fuzzel.ini"
-if [ -s "$cache_dir/wal/colors-fuzzel.ini" ] && grep -q '^\[colors\]' "$cache_dir/wal/colors-fuzzel.ini" && [ -f "$_f" ]; then
-    awk '/^\[colors\]/{exit} {print}' "$_f" > "$stage/fuzzel" 2>/dev/null || :
-    sed -n '/^\[colors\]/,$p' "$cache_dir/wal/colors-fuzzel.ini" >> "$stage/fuzzel" 2>/dev/null || :
-    [ -f "$stage/fuzzel" ] && mv "$stage/fuzzel" "$_f"
+if [ -s "$cache_dir/wal/colors-fuzzel.ini" ] && grep -q '^\[colors\]' "$cache_dir/wal/colors-fuzzel.ini"; then
+    merge_ini_section "$_f" "$cache_dir/wal/colors-fuzzel.ini" '[colors]' || :
+fi
+_cava_f="$stage/.config/cava/config"
+if [ -s "$cache_dir/wal/colors-cava.ini" ] && grep -q '^\[color\]' "$cache_dir/wal/colors-cava.ini"; then
+    merge_ini_section "$_cava_f" "$cache_dir/wal/colors-cava.ini" '[color]' || :
 fi
 
 # Estado inicial de la barra/fuente sin pisar el del usuario.
@@ -1802,6 +2116,7 @@ mkdir -p "$stage/.config/waybar"
 # =====================================================================
 mkdir -p "$state"; chmod 700 "$state"
 backup=$(mktemp -d "$state/$(date +%Y%m%d-%H%M%S).XXXXXX")
+chmod 700 "$backup"
 (cd "$stage" && find .config .local \( -type f -o -type l \) -print 2>/dev/null | LC_ALL=C sort) \
     > "$backup/manifest"
 
@@ -1836,10 +2151,17 @@ log "Respaldo previo / previous config: $dotbackup"
 while IFS= read -r rel; do
     target="$home/$rel"
     mkdir -p "${target%/*}"
-    tmp=$(mktemp -d "${target%/*}/.poemwc.XXXXXX")
-    cp -pP "$stage/$rel" "$tmp/new"
-    mv -f "$tmp/new" "$target"
-    rmdir "$tmp"
+    tmp=$(mktemp -d "${target%/*}/.poemwc.XXXXXX") ||
+        die "No puedo crear temporal para $rel" "Cannot create temp for $rel"
+    if ! cp -pP "$stage/$rel" "$tmp/new"; then
+        rm -rf "$tmp"
+        die "No puedo copiar / cannot copy: $rel"
+    fi
+    if ! mv -f "$tmp/new" "$target"; then
+        rm -rf "$tmp"
+        die "No puedo instalar / cannot install: $rel"
+    fi
+    rmdir "$tmp" 2>/dev/null || rm -rf "$tmp"
 done < "$backup/manifest"
 
 rm -f "$config_dir/labwc/conf.d/workspaces.xml"
@@ -1848,29 +2170,30 @@ rm -f "$bin_dir/ws-indicator"
 # Permisos explícitos / explicit permissions
 chmod 755 "$bin_dir" 2>/dev/null || :
 find "$bin_dir" -maxdepth 1 -type f -exec chmod 755 {} + 2>/dev/null || :
+find "$config_dir/waybar" -maxdepth 2 -type f \( -name '*.sh' -o -name '*.py' \) -exec chmod 755 {} + 2>/dev/null || :
 find "$config_dir/labwc" -maxdepth 2 -type f -name '*.sh' -exec chmod 755 {} + 2>/dev/null || :
 chmod 644 "$data_dir/poemwc/poem.txt" 2>/dev/null || :
 ensure_path
 
 # Inicializar pywal y aplicar colores/fuentes
-init_pywal
-apply_pywal
+run_target init_pywal
+run_target apply_pywal
 
 mkdir -p "$home/Pictures/Wallpapers"
 if command -v fc-cache >/dev/null 2>&1; then
     if [ "${fonts_changed:-no}" = yes ] || [ -d "$data_dir/fonts" ]; then
-        fc-cache -f >/dev/null 2>&1 || warn 'fc-cache falló.' 'fc-cache failed.'
+        run_target fc-cache -f >/dev/null 2>&1 || warn 'fc-cache falló.' 'fc-cache failed.'
     fi
 fi
 
-# Aplicar colores completamente (recargar mako, waybar, tema labwc)
-if [ -x "$bin_dir/wal-waybar" ]; then
-    "$bin_dir/wal-waybar" --no-exec >/dev/null 2>&1 || :
-fi
-
-# Recargar Waybar (reinicia una vez si la instancia no vigila el CSS)
-if [ -n "${WAYLAND_DISPLAY:-}" ] && [ -x "$bin_dir/bar-reload" ]; then
-    "$bin_dir/bar-reload" >/dev/null 2>&1 || :
+# Aplicar colores completamente (recargar waybar)
+if [ "$isolated" = no ]; then
+    if [ -x "$bin_dir/wal-waybar" ]; then
+        run_target "$bin_dir/wal-waybar" --no-exec >/dev/null 2>&1 || :
+    fi
+    if [ -n "${WAYLAND_DISPLAY:-}" ] && [ -x "$bin_dir/bar-reload" ]; then
+        run_target "$bin_dir/bar-reload" >/dev/null 2>&1 || :
+    fi
 fi
 
 # Sistema al final / system at the end
@@ -1889,8 +2212,11 @@ done
 if [ -n "$_missing" ]; then
     warn "Faltan binarios esenciales:$_missing"
     case "$pm" in
-        apk) warn 'Alpine: habilita community con: doas apk update && doas apk add labwc waybar foot fuzzel swaybg' \
-                       'Alpine: enable community with: doas apk update && doas apk add labwc waybar foot fuzzel swaybg' ;;
+        apk)
+            _hint=sudo
+            command -v doas >/dev/null 2>&1 && _hint=doas
+            warn "Alpine: habilita community con: $_hint apk update && $_hint apk add labwc waybar foot fuzzel swaybg" \
+                 "Alpine: enable community with: $_hint apk update && $_hint apk add labwc waybar foot fuzzel swaybg" ;;
         *) warn 'Revisa el gestor de paquetes o ejecuta install.sh sin --no-deps.' \
                 'Check your package manager or run install.sh without --no-deps.' ;;
     esac

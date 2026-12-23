@@ -4,8 +4,15 @@
 # en $XDG_RUNTIME_DIR/poemwc/session.env para Waybar y los menús.
 set -u
 
-runtime=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
-[ -d "$runtime" ] || runtime=/tmp
+runtime=${XDG_RUNTIME_DIR:-}
+if [ -z "$runtime" ] || [ ! -d "$runtime" ]; then
+    runtime="/run/user/$(id -u)"
+fi
+if [ ! -d "$runtime" ]; then
+    runtime="/tmp/poemwc-$(id -u)"
+    mkdir -p "$runtime" 2>/dev/null || :
+    chmod 700 "$runtime" 2>/dev/null || :
+fi
 state="$runtime/poemwc"
 envfile="$state/session.env"
 

@@ -48,13 +48,20 @@ get_default_sink() {
 get_volume_pct() {
     backend=$(detect_audio_backend)
     sink=$(get_default_sink)
+    val=
     case "$backend" in
         wpctl)
-            [ -n "$sink" ] && wpctl get-volume "$sink" 2>/dev/null | awk '{printf "%d\n", $2*100; exit}' ;;
+            [ -n "$sink" ] && val=$(wpctl get-volume "$sink" 2>/dev/null | awk '{printf "%d\n", $2*100; exit}') ;;
         pactl)
-            [ -n "$sink" ] && pactl get-sink-volume "$sink" 2>/dev/null | head -1 | awk '{gsub(/%/,"",$5); print $5; exit}' ;;
+            [ -n "$sink" ] && val=$(pactl get-sink-volume "$sink" 2>/dev/null | head -1 | awk '{gsub(/%/,"",$5); print $5; exit}') ;;
         amixer)
-            amixer -D pulse get Master 2>/dev/null | awk -F'[][]' '/%/{print $2; exit}' | tr -d '%' ;;
+            val=$(amixer -D pulse get Master 2>/dev/null | awk -F'[][]' '/%/{print $2; exit}' | tr -d '%')
+            [ -n "$val" ] || val=$(amixer get Master 2>/dev/null | awk -F'[][]' '/%/{print $2; exit}' | tr -d '%') ;;
+        *) return 1 ;;
+    esac
+    case "$val" in
+        ''|*[!0-9]*) return 1 ;;
+        *) printf '%s\n' "$val" ;;
     esac
 }
 
@@ -67,7 +74,10 @@ is_muted() {
         pactl)
             [ -n "$sink" ] && pactl get-sink-mute "$sink" 2>/dev/null | grep -q 'yes' ;;
         amixer)
-            amixer -D pulse get Master 2>/dev/null | grep -q '\[off\]' ;;
+            if amixer -D pulse get Master 2>/dev/null | grep -q '\[off\]'; then
+                return 0
+            fi
+            amixer get Master 2>/dev/null | grep -q '\[off\]' ;;
         *)
             return 1 ;;
     esac
@@ -180,7 +190,7 @@ case "$action" in
             exit 1
         fi
         options=$(printf '%s\n' 0 10 20 30 40 50 60 70 80 90 100)
-        sel=$(printf '%s\n' "$options" | fuzzel --dmenu --prompt "Volumen % > " --lines 11)
+        sel=$(printf '%s\n' "$options" | fuzzel --dmenu --prompt "Volumen % > " --lines 11) || exit 0
         [ -n "${sel:-}" ] || exit 0
         target=$sel
         ;;

@@ -1,12 +1,82 @@
 #!/bin/sh
 # apply-colors — aplica colores de pywal a todo el sistema SIN SIGHUP a labwc.
 # Actualiza: Waybar (CSS live reload), fuzzel (in-place), foot (nuevas instancias),
-# labwc themerc (archivo, sin SIGHUP). Para forzar reload de labwc usa: tema-aplicar --reload
+# cava (sección [color]) y labwc themerc (archivo, sin SIGHUP).
+# Para forzar reload de labwc usa: tema-aplicar --reload
 set -eu
 
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/wal"
 config="${XDG_CONFIG_HOME:-$HOME/.config}"
 bin="$HOME/.local/bin"
+
+# Sustituye solo la sección ini indicada, conservando el resto del archivo.
+merge_ini_section() {
+    _mi_dest=$1
+    _mi_src=$2
+    _mi_hdr=$3
+    [ -f "$_mi_dest" ] && [ -s "$_mi_src" ] || return 0
+
+    _mi_sec=$(mktemp "$_mi_dest.sec.XXXXXX") || return 1
+    _mi_tmp=$(mktemp "$_mi_dest.XXXXXX") || { rm -f "$_mi_sec"; return 1; }
+
+    if ! awk -v hdr="$_mi_hdr" '
+        $0 == hdr { inside = 1; print; next }
+        inside && /^\[/ { exit }
+        inside { print }
+    ' "$_mi_src" > "$_mi_sec"; then
+        rm -f "$_mi_sec" "$_mi_tmp"
+        return 1
+    fi
+    if [ ! -s "$_mi_sec" ]; then
+        rm -f "$_mi_sec" "$_mi_tmp"
+        return 0
+    fi
+    if ! awk -v hdr="$_mi_hdr" -v secfile="$_mi_sec" '
+        BEGIN {
+            while ((getline line < secfile) > 0)
+                sec = sec line "\n"
+            close(secfile)
+            done = 0
+            skipping = 0
+        }
+        $0 == hdr {
+            if (!done) {
+                printf "%s", sec
+                done = 1
+                skipping = 1
+                next
+            }
+        }
+        skipping && /^\[/ { skipping = 0 }
+        skipping { next }
+        { print }
+        END {
+            if (!done)
+                printf "%s", sec
+        }
+    ' "$_mi_dest" > "$_mi_tmp"; then
+        rm -f "$_mi_sec" "$_mi_tmp"
+        return 1
+    fi
+    rm -f "$_mi_sec"
+    chmod 644 "$_mi_tmp" 2>/dev/null || :
+    mv -f "$_mi_tmp" "$_mi_dest" || { rm -f "$_mi_tmp"; return 1; }
+}
+
+fix_foot_ini() {
+    _ff=$1
+    [ -f "$_ff" ] || return 0
+    _fl=$(sed -n '1p' "$_ff" 2>/dev/null || :)
+    [ "$_fl" = "[colors-dark]" ] || return 0
+    _ft=$(mktemp "$_ff.XXXXXX") || return 1
+    if sed '1s/^\[colors-dark\]$/\[colors\]/' "$_ff" > "$_ft"; then
+        chmod 644 "$_ft" 2>/dev/null || :
+        mv -f "$_ft" "$_ff" || { rm -f "$_ft"; return 1; }
+    else
+        rm -f "$_ft"
+        return 1
+    fi
+}
 
 # 1. Waybar: actualizar colors.css y recargar (CSS live reload)
 src="${cache}/colors-waybar.css"
@@ -14,10 +84,14 @@ dest="${config}/waybar/colors.css"
 mkdir -p "$(dirname "$dest")"
 if [ -s "$src" ] && ! cmp -s "$src" "$dest"; then
     tmp=$(mktemp "$dest.XXXXXX") || exit 1
-    trap 'rm -f "$tmp"' EXIT
-    cat "$src" > "$tmp"
-    mv -f "$tmp" "$dest"
-elif [ ! -f "$dest" ]; then
+    if cat "$src" > "$tmp"; then
+        chmod 644 "$tmp" 2>/dev/null || :
+        mv -f "$tmp" "$dest" || { rm -f "$tmp"; exit 1; }
+    else
+        rm -f "$tmp"
+        exit 1
+    fi
+elif [ ! -s "$dest" ]; then
     # Fallback: colors.css mínimo para que waybar no falle al iniciar
     cat > "$dest" <<'EOF'
 @define-color wal_bg #141417;
@@ -31,26 +105,30 @@ if [ -x "$bin/bar-reload" ]; then
     "$bin/bar-reload" || :
 fi
 
+# Asegurar que colors-foot.ini use [colors] (no [colors-dark] de plantilla interna de pywal).
+fix_foot_ini "${cache}/colors-foot.ini" || :
+
 # 2. fuzzel: actualizar solo sección [colors] in-place
 fuzzel_src="${cache}/colors-fuzzel.ini"
 fuzzel_dest="${config}/fuzzel/fuzzel.ini"
-if [ -s "$fuzzel_src" ] && [ -f "$fuzzel_dest" ]; then
-    tmp=$(mktemp "${fuzzel_dest}.XXXXXX") || exit 1
-    if awk '/^\[colors\]/{exit} {print}' "$fuzzel_dest" > "$tmp"; then
-        sed -n '/^\[colors\]/,$p' "$fuzzel_src" >> "$tmp"
-        mv -f "$tmp" "$fuzzel_dest"
-    else
-        rm -f "$tmp"
-    fi
+if [ -s "$fuzzel_src" ] && grep -q '^\[colors\]' "$fuzzel_src"; then
+    merge_ini_section "$fuzzel_dest" "$fuzzel_src" '[colors]' || :
 fi
 
 # 3. foot: ya lee ~/.cache/wal/colors-foot.ini via include en foot.ini
 # Las nuevas instancias de foot tomarán los colores automáticamente.
 
-# 4. labwc themerc: actualizar archivo (sin SIGHUP).
+# 4. cava: actualizar sección [color] in-place
+cava_src="${cache}/colors-cava.ini"
+cava_dest="${config}/cava/config"
+if [ -s "$cava_src" ] && grep -q '^\[color\]' "$cava_src"; then
+    merge_ini_section "$cava_dest" "$cava_src" '[color]' || :
+fi
+
+# 5. labwc themerc: actualizar archivo (sin SIGHUP).
 #    Para aplicar inmediatamente usa: tema-aplicar --reload
-if [ -x "$HOME/.local/bin/tema-aplicar" ]; then
-    "$HOME/.local/bin/tema-aplicar" --no-reload || :
+if [ -x "$bin/tema-aplicar" ]; then
+    "$bin/tema-aplicar" --no-reload || :
 fi
 
 exit 0

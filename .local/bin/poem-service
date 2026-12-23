@@ -11,30 +11,95 @@
 #
 # Privilegios, sin colgarse nunca:
 #   1. root directo.
-#   2. sudo -n / doas -n: funciona si hay NOPASSWD o una credencial ya cacheada.
-#   3. con terminal interactiva: sudo/doas pide la contraseña aquí mismo, sin timeout.
+#   2. doas -n / sudo -n según distro: funciona si hay NOPASSWD o credencial cacheada.
+#   3. con terminal interactiva: doas/sudo pide la contraseña aquí mismo, sin timeout.
 #   4. sin terminal y sin acceso sin contraseña: sale con código 77 y no pide nada.
 #
 # Nota: "permit persist" de doas NO equivale a nopass; necesita la contraseña la
 # primera vez. Por eso ya no se asume acceso sin contraseña por leer doas.conf.
 set -u
 
-PATH="${HOME:-/tmp}/.local/bin:${PATH:-/usr/local/bin:/usr/bin:/bin}"
+PATH="${HOME:-/tmp}/.local/bin:${PATH:-/usr/local/bin:/usr/bin:/bin}:/usr/local/sbin:/usr/sbin:/sbin"
+export PATH
 
 has() { command -v "$1" >/dev/null 2>&1; }
+
+resolve_cmd() {
+    _name=$1
+    _path=$(command -v "$_name" 2>/dev/null || :)
+    if [ -n "$_path" ]; then
+        printf '%s\n' "$_path"
+        return 0
+    fi
+    for _dir in /usr/bin /usr/sbin /bin /sbin /usr/local/bin /usr/local/sbin; do
+        if [ -x "$_dir/$_name" ]; then
+            printf '%s\n' "$_dir/$_name"
+            return 0
+        fi
+    done
+    return 1
+}
+
+prefer_doas() {
+    case "$(uname -s 2>/dev/null || echo unknown)" in
+        OpenBSD) return 0 ;;
+    esac
+    [ -f /etc/alpine-release ] && return 0
+    if [ -r /etc/os-release ]; then
+        grep -Eqi '^(ID|ID_LIKE)=.*(alpine|openbsd)' /etc/os-release && return 0
+    fi
+    return 1
+}
+
+if prefer_doas; then
+    priv_order="doas sudo"
+else
+    priv_order="sudo doas"
+fi
+
+# Prueba directa sin contraseña: las reglas NOPASSWD de sudoers/doas suelen ser
+# por comando (p. ej. systemctl bluetooth), así que no vale probar con `true`.
+# Devuelve 0 si ejecutó, 125 si falta autenticación, 127 si no existe la herramienta.
+try_priv_nopass() {
+    _tool=$1
+    shift
+    has "$_tool" || return 127
+    _err=$(mktemp "${TMPDIR:-/tmp}/poemwc-priv.XXXXXX" 2>/dev/null) || _err=
+    if [ -n "$_err" ]; then
+        LC_ALL=C "$_tool" -n "$@" 2>"$_err"
+        _rc=$?
+    else
+        LC_ALL=C "$_tool" -n "$@"
+        _rc=$?
+    fi
+    if [ "$_rc" -eq 0 ]; then
+        [ -z "$_err" ] || { [ ! -s "$_err" ] || cat "$_err" >&2; rm -f "$_err"; }
+        return 0
+    fi
+    _auth=no
+    if [ -n "$_err" ]; then
+        if grep -Eqi 'password|authentication|not allowed|permission denied|operation not permitted|denied' "$_err" 2>/dev/null; then
+            _auth=yes
+        else
+            cat "$_err" >&2
+        fi
+        rm -f "$_err"
+    fi
+    [ "$_auth" = yes ] && return 125
+    return "$_rc"
+}
 
 priv() {
     if [ "$(id -u)" -eq 0 ]; then
         "$@"; return $?
     fi
-    for tool in sudo doas; do
-        has "$tool" || continue
-        if "$tool" -n true >/dev/null 2>&1; then
-            "$tool" -n "$@"; return $?
-        fi
+    for tool in $priv_order; do
+        try_priv_nopass "$tool" "$@"
+        rc=$?
+        [ "$rc" -ne 125 ] && [ "$rc" -ne 127 ] && return "$rc"
     done
     if [ -t 0 ] && [ -t 1 ]; then
-        for tool in sudo doas; do
+        for tool in $priv_order; do
             has "$tool" || continue
             "$tool" "$@"; return $?
         done
@@ -42,11 +107,29 @@ priv() {
     return 77
 }
 
+# Resolver comandos antes de privilegiar (sudoers/doas usan rutas absolutas).
+systemctl_bin=$(resolve_cmd systemctl 2>/dev/null || printf systemctl)
+rc_service_bin=$(resolve_cmd rc-service 2>/dev/null || printf rc-service)
+rc_update_bin=$(resolve_cmd rc-update 2>/dev/null || printf rc-update)
+sv_bin=$(resolve_cmd sv 2>/dev/null || printf sv)
+svcs_bin=$(resolve_cmd svcs 2>/dev/null || printf svcs)
+svcadm_bin=$(resolve_cmd svcadm 2>/dev/null || printf svcadm)
+s6_rc_bin=$(resolve_cmd s6-rc 2>/dev/null || printf s6-rc)
+dinitctl_bin=$(resolve_cmd dinitctl 2>/dev/null || printf dinitctl)
+service_bin=$(resolve_cmd service 2>/dev/null || printf service)
+sysrc_bin=$(resolve_cmd sysrc 2>/dev/null || printf sysrc)
+
 action=${1:-status}
 if [ "$action" = run ]; then
     shift
     [ "$#" -gt 0 ] || { echo "uso: ${0##*/} run COMANDO [ARGS...]" >&2; exit 2; }
-    priv "$@"
+    _cmd=$1
+    shift
+    case "$_cmd" in
+        */*) ;;
+        *) _resolved=$(resolve_cmd "$_cmd" 2>/dev/null) && _cmd=$_resolved ;;
+    esac
+    priv "$_cmd" "$@"
     exit $?
 fi
 
@@ -102,16 +185,16 @@ runit_dir() {
 
 status_quiet() {
     case "$init" in
-        systemd) systemctl is-active --quiet "$sysd" 2>/dev/null ;;
-        openrc)  rc-service "$openrc" status >/dev/null 2>&1 ;;
-        runit)   d=$(runit_dir) || return 1; sv status "/etc/sv/$d" >/dev/null 2>&1 ;;
-        s6)      s6-rc -a list 2>/dev/null | grep -qx "$sysd" ;;
-        dinit)   dinitctl status "$sysd" >/dev/null 2>&1 ;;
+        systemd) "$systemctl_bin" is-active --quiet "$sysd" 2>/dev/null ;;
+        openrc)  "$rc_service_bin" "$openrc" status >/dev/null 2>&1 ;;
+        runit)   d=$(runit_dir) || return 1; "$sv_bin" status "/etc/sv/$d" >/dev/null 2>&1 ;;
+        s6)      "$s6_rc_bin" -a list 2>/dev/null | grep -qx "$sysd" ;;
+        dinit)   "$dinitctl_bin" status "$sysd" >/dev/null 2>&1 ;;
         smf)
-            for n in $smf_names; do svcs "$n" >/dev/null 2>&1 && return 0; done
+            for n in $smf_names; do "$svcs_bin" "$n" >/dev/null 2>&1 && return 0; done
             return 1 ;;
         bsd)
-            for n in $bsd_names; do service "$n" status >/dev/null 2>&1 && return 0; done
+            for n in $bsd_names; do "$service_bin" "$n" status >/dev/null 2>&1 && return 0; done
             return 1 ;;
         *) pgrep -x "$sysd" >/dev/null 2>&1 || pgrep -x "$openrc" >/dev/null 2>&1 ;;
     esac
@@ -120,25 +203,25 @@ status_quiet() {
 do_start() {
     status_quiet && return 0
     case "$init" in
-        systemd) priv /usr/bin/systemctl start "$sysd" ;;
-        openrc)  priv /usr/sbin/rc-service "$openrc" start ;;
+        systemd) priv "$systemctl_bin" start "$sysd" ;;
+        openrc)  priv "$rc_service_bin" "$openrc" start ;;
         runit)
             d=$(runit_dir) || return 1
             if [ -e "/var/service/$d" ]; then
-                priv sv start "/etc/sv/$d"
+                priv "$sv_bin" start "/etc/sv/$d"
             else
                 priv ln -sf "/etc/sv/$d" /var/service/ || return 1
             fi ;;
-        s6)   priv s6-rc -u change "$sysd" ;;
-        dinit) priv dinitctl start "$sysd" ;;
+        s6)   priv "$s6_rc_bin" -u change "$sysd" ;;
+        dinit) priv "$dinitctl_bin" start "$sysd" ;;
         smf)
             for n in $smf_names; do
-                priv svcadm enable "$n" >/dev/null 2>&1 && return 0
+                priv "$svcadm_bin" enable "$n" >/dev/null 2>&1 && return 0
             done
             return 1 ;;
         bsd)
             for n in $bsd_names; do
-                priv service "$n" start >/dev/null 2>&1 && return 0
+                priv "$service_bin" "$n" start >/dev/null 2>&1 && return 0
             done
             return 1 ;;
         *) return 1 ;;
@@ -147,21 +230,21 @@ do_start() {
 
 do_enable() {
     case "$init" in
-        systemd) priv /usr/bin/systemctl enable "$sysd" >/dev/null 2>&1 ;;
-        openrc)  priv /usr/sbin/rc-update add "$openrc" default >/dev/null 2>&1 ;;
+        systemd) priv "$systemctl_bin" enable "$sysd" >/dev/null 2>&1 ;;
+        openrc)  priv "$rc_update_bin" add "$openrc" default >/dev/null 2>&1 ;;
         runit)
             d=$(runit_dir) || return 1
             [ -e "/var/service/$d" ] || priv ln -sf "/etc/sv/$d" /var/service/ ;;
         s6)   return 0 ;;
-        dinit) priv dinitctl enable "$sysd" >/dev/null 2>&1 ;;
+        dinit) priv "$dinitctl_bin" enable "$sysd" >/dev/null 2>&1 ;;
         smf)
             for n in $smf_names; do
-                priv svcadm enable "$n" >/dev/null 2>&1
+                priv "$svcadm_bin" enable "$n" >/dev/null 2>&1
             done ;;
         bsd)
             if has sysrc; then
-                [ "$svc" = nm ] && priv sysrc networkmanager_enable=YES >/dev/null 2>&1
-                [ "$svc" = bt ] && priv sysrc bluetoothd_enable=YES >/dev/null 2>&1
+                [ "$svc" = nm ] && priv "$sysrc_bin" networkmanager_enable=YES >/dev/null 2>&1
+                [ "$svc" = bt ] && priv "$sysrc_bin" bluetoothd_enable=YES >/dev/null 2>&1
             fi ;;
         *) return 0 ;;
     esac
@@ -170,26 +253,26 @@ do_enable() {
 # ¿Ya arranca solo al iniciar? Se mira sin privilegios para no volver a pedir contraseña.
 is_enabled() {
     case "$init" in
-        systemd) systemctl is-enabled --quiet "$sysd" 2>/dev/null ;;
-        openrc)  rc-update show default 2>/dev/null | grep -q "^[[:space:]]*$openrc[[:space:]]" ;;
+        systemd) "$systemctl_bin" is-enabled --quiet "$sysd" 2>/dev/null ;;
+        openrc)  "$rc_update_bin" show default 2>/dev/null | grep -q "^[[:space:]]*$openrc[[:space:]]" ;;
         *)       return 1 ;;
     esac
 }
 
 do_restart() {
     case "$init" in
-        systemd) priv /usr/bin/systemctl restart "$sysd" ;;
-        openrc)  priv /usr/sbin/rc-service "$openrc" restart ;;
-        runit)   d=$(runit_dir) || return 1; priv sv restart "/etc/sv/$d" ;;
-        s6)      priv s6-rc -d change "$sysd" 2>/dev/null; priv s6-rc -u change "$sysd" ;;
-        dinit)   priv dinitctl restart "$sysd" ;;
+        systemd) priv "$systemctl_bin" restart "$sysd" ;;
+        openrc)  priv "$rc_service_bin" "$openrc" restart ;;
+        runit)   d=$(runit_dir) || return 1; priv "$sv_bin" restart "/etc/sv/$d" ;;
+        s6)      priv "$s6_rc_bin" -d change "$sysd" 2>/dev/null; priv "$s6_rc_bin" -u change "$sysd" ;;
+        dinit)   priv "$dinitctl_bin" restart "$sysd" ;;
         smf)
             for n in $smf_names; do
-                priv svcadm restart "$n" >/dev/null 2>&1 && return 0
+                priv "$svcadm_bin" restart "$n" >/dev/null 2>&1 && return 0
             done
             return 1 ;;
         bsd)
-            for n in $bsd_names; do priv service "$n" restart >/dev/null 2>&1 && return 0; done
+            for n in $bsd_names; do priv "$service_bin" "$n" restart >/dev/null 2>&1 && return 0; done
             return 1 ;;
         *) return 1 ;;
     esac

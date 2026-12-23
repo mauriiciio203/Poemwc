@@ -120,7 +120,7 @@ def build(bg, fg, pal):
 
 def render_foot(r):
     p = [strip(c) for c in r["ansi"]]
-    lines = ["[colors-dark]",
+    lines = ["[colors]",
              "foreground=" + strip(r["texto_interior"]),
              "background=" + strip(r["interior"])]
     lines += ["regular%d=%s" % (i, p[i]) for i in range(8)]
@@ -129,7 +129,7 @@ def render_foot(r):
 
 
 def render_fuzzel(r):
-    # Solo la sección [colors]: apply-colors reemplaza desde ahí hasta el final.
+    # Solo la sección [colors]: apply-colors la fusiona conservando el resto.
     return "\n".join([
         "[colors]",
         "background=%sff" % strip(r["interior"]),

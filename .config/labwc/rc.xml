@@ -52,17 +52,17 @@
 
     <!-- Lanzar selector de wallpapers dentro de Foot con Super + W -->
     <keybind key="W-w">
-      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" foot -e "$HOME/.config/labwc/wallpaper-selector.sh"'</command></action>
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" foot -e "${XDG_CONFIG_HOME:-$HOME/.config}/labwc/wallpaper-selector.sh"'</command></action>
     </keybind>
 
-    <!-- Menú de modo de paleta (original/vivid/inverted) con Super + P -->
+    <!-- Menú de modo de paleta (original/vivid) con Super + P -->
     <keybind key="W-p">
       <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.local/bin/palette-menu"'</command></action>
     </keybind>
 
     <!-- Captura de pantalla con Super + Shift + S -->
     <keybind key="W-S-s">
-      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.config/labwc/screenshot-menu.sh"'</command></action>
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "${XDG_CONFIG_HOME:-$HOME/.config}/labwc/screenshot-menu.sh"'</command></action>
     </keybind>
 
     <!-- Cambiar entre Workspaces con Super + 1, 2, 3, 4 -->
@@ -116,7 +116,7 @@
       <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.local/bin/reset-desktop"'</command></action>
     </keybind>
     <keybind key="W-m">
-      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.config/labwc/power-menu.sh"'</command></action>
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "${XDG_CONFIG_HOME:-$HOME/.config}/labwc/power-menu.sh"'</command></action>
     </keybind>
     <keybind key="XF86AudioRaiseVolume">
       <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.local/bin/volume-control" up'</command></action>

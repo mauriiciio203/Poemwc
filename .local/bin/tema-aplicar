@@ -2,15 +2,8 @@
 # Poemwc — copia el themerc generado a labwc y, si es seguro, lo recarga.
 #
 #   tema-aplicar --no-reload   solo copia el archivo (no toca labwc)
-#   tema-aplicar --reload      copia y recarga labwc (SIGHUP) si es seguro
-#   tema-aplicar --pending     recarga solo si quedó un cambio pendiente (al iniciar sesión)
-#
-# Recargar labwc relanza su reconfiguración. Con el lienzo infinito ACTIVO eso puede
-# desplazar ventanas, así que en ese caso NO se recarga: el cambio queda pendiente
-# y se aplica en el siguiente --pending (inicio de sesión) o cuando se vuelva a
-# aplicar la paleta fuera del lienzo.
-#
-# Forzar la recarga aunque el lienzo esté activo: TEMA_FORCE_RELOAD=1 tema-aplicar --reload
+#   tema-aplicar --reload      copia y recarga labwc (SIGHUP) si hay una sesión activa
+#   tema-aplicar --pending     recarga si quedó un cambio pendiente (al iniciar sesión)
 set -u
 
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/wal"
@@ -18,7 +11,6 @@ src="$cache/labwc-themerc"
 theme="${XDG_DATA_HOME:-$HOME/.local/share}/themes/sin-bordes/openbox-3/themerc"
 cfg="${XDG_CONFIG_HOME:-$HOME/.config}/labwc/themerc"
 pending="$cache/.labwc-reload-pending"
-bin="$HOME/.local/bin"
 
 copy_theme() {
     [ -s "$src" ] || return 1
@@ -29,23 +21,6 @@ copy_theme() {
         cp "$src" "$cfg" 2>/dev/null || :
     fi
     return 0
-}
-
-# Estado del lienzo infinito: off | on | nodaemon | unknown
-lienzo_estado() {
-    [ -x "$bin/labwc-infinite" ] || { echo nodaemon; return; }
-    if command -v timeout >/dev/null 2>&1; then
-        st=$(timeout 2 "$bin/labwc-infinite" ctl status 2>/dev/null) || { echo nodaemon; return; }
-    else
-        st=$("$bin/labwc-infinite" ctl status 2>/dev/null) || { echo nodaemon; return; }
-    fi
-    if printf '%s\n' "$st" | grep -Eqi 'desactiv|inactiv|apagad|(^|[^a-z])off([^a-z]|$)'; then
-        echo off
-    elif printf '%s\n' "$st" | grep -Eqi 'activ|encendid|(^|[^a-z])on([^a-z]|$)'; then
-        echo on
-    else
-        echo unknown
-    fi
 }
 
 reload_labwc() {

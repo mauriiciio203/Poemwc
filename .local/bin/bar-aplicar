@@ -1,28 +1,38 @@
 #!/bin/sh
 set -eu
-cfg="$HOME/.config/waybar"
-mode=pequena
-[ ! -f "$cfg/estado" ] || read -r mode < "$cfg/estado" || :
+cfg="${XDG_CONFIG_HOME:-$HOME/.config}/waybar"
+bin="$HOME/.local/bin"
+mode=larga
+if [ -r "$cfg/estado" ]; then
+    read -r mode < "$cfg/estado" || mode=larga
+fi
 case "$mode" in
-    pequena|pequeña|small) mode=pequena;;
-    oculta|off|none|ocultar) exec "$HOME/.local/bin/poem-process" waybar;;
-    *) mode=larga;;
+    pequena|pequeña|small) mode=pequena ;;
+    oculta|off|none|ocultar) exec "$bin/poem-process" waybar ;;
+    *) mode=larga ;;
 esac
-cd "$cfg/$mode"
+# Waybar resuelve include: ["modules.json"] contra el directorio actual.
+cd "$cfg"
 # Usa la altura lógica del perfil activo como base tipográfica.
-height=$(awk -F: '/^[[:space:]]*"height"[[:space:]]*:/ {if (match($2, /[0-9]+/)) print substr($2, RSTART, RLENGTH); exit}' "$cfg/$mode/config.jsonc")
-case "$height" in [1-9]|[1-9][0-9]|[1-9][0-9][0-9]) ;; *) height=26;; esac
+height=$(awk -F: '/^[[:space:]]*"height"[[:space:]]*:/ {if (match($2, /[0-9]+/)) print substr($2, RSTART, RLENGTH); exit}' "$cfg/$mode/config.jsonc" 2>/dev/null || :)
+case "$height" in [1-9]|[1-9][0-9]|[1-9][0-9][0-9]) ;; *) height=26 ;; esac
 size=$((height * 2 / 3))
 [ "$size" -ge 8 ] || size=8
-font=$(sed "s/font-size: [0-9][0-9]*px/font-size: ${size}px/" "$cfg/font.css")
-if [ "$font" != "$(cat "$cfg/font.css")" ]; then
-    tmp=$(mktemp "$cfg/.font.XXXXXX")
-    printf '%s\n' "$font" > "$tmp"
-    mv -f "$tmp" "$cfg/font.css"
+current=$(cat "$cfg/font.css" 2>/dev/null || :)
+font=$(sed "s/font-size: [0-9][0-9]*px/font-size: ${size}px/" "$cfg/font.css" 2>/dev/null || :)
+if [ -n "$font" ] && [ "$font" != "$current" ]; then
+    tmp=$(mktemp "$cfg/.font.XXXXXX") || exit 1
+    if ! printf '%s\n' "$font" > "$tmp"; then
+        rm -f "$tmp"
+        exit 1
+    fi
+    chmod 644 "$tmp" 2>/dev/null || :
+    mv -f "$tmp" "$cfg/font.css" || { rm -f "$tmp"; exit 1; }
 fi
 
 # Intentar vía poem-process (necesita bus de sesión y Wayland).
 # Si falla (p. ej. XDG_RUNTIME_DIR/WAYLAND_DISPLAY no listos), lanzar waybar directo.
-"$HOME/.local/bin/poem-process" waybar -c "$cfg/$mode/config.jsonc" -s "$cfg/$mode/style.css" 2>/dev/null ||
-    exec waybar -c "$cfg/$mode/config.jsonc" -s "$cfg/$mode/style.css"
-
+if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -n "${WAYLAND_DISPLAY:-}" ] && [ -x "$bin/poem-process" ]; then
+    "$bin/poem-process" waybar -c "$cfg/$mode/config.jsonc" -s "$cfg/$mode/style.css" 2>/dev/null && exit 0
+fi
+exec waybar -c "$cfg/$mode/config.jsonc" -s "$cfg/$mode/style.css"

@@ -1,6 +1,8 @@
 #!/bin/sh
 # Selector de tipografía Poemwc: Xanh Mono Italic, EB Garamond o sistema.
 set -u
+cfg="${XDG_CONFIG_HOME:-$HOME/.config}"
+bin="$HOME/.local/bin"
 opciones=
 if fc-list : family 2>/dev/null | grep -iq 'Xanh Mono'; then
     opciones="Xanh Mono Italic"
@@ -12,20 +14,20 @@ fi
 opciones="${opciones:+$opciones
 }System Default"
 
-eleccion=$(printf '%s\n' "$opciones" | fuzzel --dmenu --prompt 'Fuente > ')
+eleccion=$(printf '%s\n' "$opciones" | fuzzel --dmenu --prompt 'Fuente > ') || exit 0
+mkdir -p "$cfg/waybar" || exit 1
 
 case "$eleccion" in
     'Xanh Mono Italic')
-        echo xanh > "$HOME/.config/waybar/fuente-estado"
-        exec "$HOME/.local/bin/fuente-aplicar"
+        printf '%s\n' xanh > "$cfg/waybar/fuente-estado" || exit 1
+        exec "$bin/fuente-aplicar"
         ;;
     'EB Garamond')
-        echo garamond > "$HOME/.config/waybar/fuente-estado"
-        exec "$HOME/.local/bin/fuente-aplicar"
+        printf '%s\n' garamond > "$cfg/waybar/fuente-estado" || exit 1
+        exec "$bin/fuente-aplicar"
         ;;
     'System Default')
-        echo system > "$HOME/.config/waybar/fuente-estado"
-        exec "$HOME/.local/bin/fuente-aplicar"
+        printf '%s\n' system > "$cfg/waybar/fuente-estado" || exit 1
+        exec "$bin/fuente-aplicar"
         ;;
 esac
-

@@ -1,5 +1,7 @@
 #!/bin/sh
 set -eu
-printf '%s\n' 'pequena' > "$HOME/.config/waybar/estado"
-exec "$HOME/.local/bin/bar-aplicar"
-
+cfg="${XDG_CONFIG_HOME:-$HOME/.config}/waybar"
+bin="$HOME/.local/bin"
+mkdir -p "$cfg"
+printf '%s\n' 'pequena' > "$cfg/estado"
+exec "$bin/bar-aplicar"

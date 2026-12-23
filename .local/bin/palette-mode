@@ -13,11 +13,12 @@
 #   vivid:    se intercambian esos roles (lo reparte vivid-extract).
 #
 # Nada de esto mueve ventanas: waybar, fuzzel y las terminales abiertas (palette-live)
-# se actualizan al instante; el borde de labwc se recarga solo cuando el lienzo infinito
-# no está activo (ver tema-aplicar).
+# se actualizan al instante; el borde de labwc se recarga al aplicar (ver tema-aplicar).
 set -eu
 
 bin="$HOME/.local/bin"
+PATH="$bin:${PATH:-/usr/local/bin:/usr/bin:/bin}:/usr/local/sbin:/usr/sbin:/sbin"
+export PATH
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/wal"
 mode_file="$cache/palette-mode"
 wall_file="$cache/poem-wallpaper"
@@ -55,13 +56,38 @@ take_lock() {
     done
 }
 
+# Corrige el encabezado legado [colors-dark] de colors-foot.ini sin sed -i.
+fix_foot_ini() {
+    f=$1
+    [ -f "$f" ] || return 0
+    first=$(sed -n '1p' "$f" 2>/dev/null || :)
+    [ "$first" = "[colors-dark]" ] || return 0
+    tmp=$(mktemp "$f.XXXXXX") || return 1
+    if sed '1s/^\[colors-dark\]$/\[colors\]/' "$f" > "$tmp"; then
+        chmod 644 "$tmp" 2>/dev/null || :
+        mv -f "$tmp" "$f" || { rm -f "$tmp"; return 1; }
+    else
+        rm -f "$tmp"
+        return 1
+    fi
+}
+
 # Genera los archivos de tema del modo activo para una imagen.
 # Siempre pywal: vivid parte de su colors.json y solo reparte los roles.
 gen_palette() {
     img=$1
     [ -f "$img" ] || { echo "palette-mode: no existe $img" >&2; return 1; }
-    command -v wal >/dev/null 2>&1 || { echo "palette-mode: falta pywal (wal)" >&2; return 1; }
-    wal -n -q -t -e -i "$img" >/dev/null 2>&1 || { echo "palette-mode: pywal falló" >&2; return 1; }
+    if ! command -v wal >/dev/null 2>&1 && [ ! -x "$bin/wal" ]; then
+        echo "palette-mode: falta pywal (wal)" >&2
+        return 1
+    fi
+    if command -v wal >/dev/null 2>&1; then
+        wal -n -q -t -e -i "$img" >/dev/null 2>&1 || { echo "palette-mode: pywal falló" >&2; return 1; }
+    else
+        "$bin/wal" -n -q -t -e -i "$img" >/dev/null 2>&1 || { echo "palette-mode: pywal falló" >&2; return 1; }
+    fi
+    # Asegurar que colors-foot.ini use [colors] (no [colors-dark] de plantilla interna de pywal).
+    fix_foot_ini "$cache/colors-foot.ini" || :
     if [ "$(mode_now)" = vivid ] && [ -x "$bin/vivid-extract" ]; then
         if "$bin/vivid-extract" --cache "$cache" >/dev/null 2>&1; then
             return 0
@@ -73,9 +99,9 @@ gen_palette() {
 
 # Propaga la paleta a los componentes. labwc se recarga solo si es seguro.
 sync_system() {
-    "$bin/apply-colors" || :
-    "$bin/palette-live" || :
-    "$bin/tema-aplicar" --reload || :
+    [ ! -x "$bin/apply-colors" ] || "$bin/apply-colors" || :
+    [ ! -x "$bin/palette-live" ] || "$bin/palette-live" || :
+    [ ! -x "$bin/tema-aplicar" ] || "$bin/tema-aplicar" --reload || :
 }
 
 current_wallpaper() {
@@ -95,12 +121,16 @@ current_wallpaper() {
 }
 
 apply_cmd() {
-    img=${1:-}
-    [ -f "$img" ] || img=$(current_wallpaper)
+    if [ -n "${1:-}" ]; then
+        img=$1
+    else
+        img=$(current_wallpaper)
+    fi
     [ -f "$img" ] || { echo "palette-mode: no hay wallpaper válido" >&2; exit 1; }
     take_lock
     gen_palette "$img"
     printf '%s\n' "$img" > "$cache/wal"
+    printf '%s\n' "$img" > "$wall_file"
     sync_system
 }
 

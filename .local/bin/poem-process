@@ -14,10 +14,13 @@ if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
         export DBUS_SESSION_BUS_ADDRESS DBUS_SESSION_BUS_PID
     fi
 fi
+[ "$#" -ge 1 ] || exit 2
 name=$1; shift
 case "$name" in waybar|swaybg) ;; *) exit 2;; esac
 exec 9>"$state/$name.lock"
-flock 9
+if command -v flock >/dev/null 2>&1; then
+    flock 9
+fi
 pidfile="$state/$name.pid"
 if [ -f "$pidfile" ] && IFS=' ' read -r pid birth < "$pidfile"; then
     case "$pid" in ''|*[!0-9]*) ;; *)
@@ -34,4 +37,3 @@ pid=$!
 if birth=$(awk '{print $22}' "/proc/$pid/stat" 2>/dev/null); then
     printf '%s %s\n' "$pid" "$birth" > "$pidfile"
 fi
-

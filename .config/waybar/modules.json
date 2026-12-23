@@ -16,12 +16,9 @@
     "clock": {
         "format": "{:%H:%M}"
     },
-    "ext/workspaces": {
-        "format": "{name}",
-        "sort-by-name": true,
-        "all-outputs": true,
-        "disable-scroll": true,
-        "on-click": "activate"
+    "custom/ws": {
+        "format": "1  2  3  4",
+        "tooltip": false
     }
 }
 

@@ -8,9 +8,11 @@
 # - Optimizado: apertura rápida del menú, escaneo Wi-Fi asíncrono/no bloqueante.
 set -u
 
-PATH="${HOME:-/tmp}/.local/bin:${PATH:-/usr/local/bin:/usr/bin:/bin}"
-SERVICE="$HOME/.local/bin/poem-service"
-SELF=$(CDPATH='' cd -- "$(dirname -- "$0")" 2>/dev/null && pwd)/$(basename -- "$0")
+bin_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" 2>/dev/null && pwd) || bin_dir="${HOME:-/tmp}/.local/bin"
+PATH="$bin_dir:${HOME:-/tmp}/.local/bin:${PATH:-/usr/local/bin:/usr/bin:/bin}:/usr/local/sbin:/usr/sbin:/sbin"
+export PATH
+SERVICE="$bin_dir/poem-service"
+SELF="$bin_dir/$(basename -- "$0")"
 
 # Sin notificaciones (sistema de notificaciones eliminado)
 notify() { :; }
@@ -18,10 +20,24 @@ notify() { :; }
 has() { command -v "$1" >/dev/null 2>&1; }
 
 # Cache para lista Wi-Fi (evita rescaneos innecesarios al abrir menú)
-WIFI_CACHE="$HOME/.cache/net-menu/wifi-list"
+WIFI_CACHE="${XDG_CACHE_HOME:-${HOME:-/tmp}/.cache}/net-menu/wifi-list"
 WIFI_CACHE_TTL=30  # segundos
 
 mkdir -p "$(dirname "$WIFI_CACHE")" 2>/dev/null || :
+
+# mtime portable: GNU stat -c, BSD stat -f.
+file_mtime() {
+    _mt=$(stat -c %Y "$1" 2>/dev/null) || _mt=
+    case "$_mt" in
+        ''|*[!0-9]*)
+            _mt=$(stat -f %m "$1" 2>/dev/null) || _mt=
+            ;;
+    esac
+    case "$_mt" in
+        ''|*[!0-9]*) return 1 ;;
+        *) printf '%s\n' "$_mt" ;;
+    esac
+}
 
 default_route() {
     if has ip; then
@@ -59,22 +75,24 @@ nm_ensure() {
 }
 
 terminal() {
-    # $1: comando shell. Mantiene la ventana abierta para leer el resultado.
-    cmd=$1
+    # Ejecuta "$@" en una terminal y deja la ventana abierta para leer el resultado.
+    [ "$#" -gt 0 ] || return 1
+    _runner='cmd=$1; shift; "$cmd" "$@"; rc=$?; printf "\nPulsa Enter para cerrar... "; read -r _ || :; exit "$rc"'
     if has foot; then
-        foot -e sh -c "$cmd; printf '\nPulsa Enter para cerrar...'; read -r _" >/dev/null 2>&1 &
+        foot -e sh -c "$_runner" sh "$@" >/dev/null 2>&1 &
     elif has xterm; then
-        xterm -e sh -c "$cmd; printf '\nPulsa Enter para cerrar...'; read -r _" >/dev/null 2>&1 &
+        xterm -e sh -c "$_runner" sh "$@" >/dev/null 2>&1 &
     elif has alacritty; then
-        alacritty -e sh -c "$cmd; printf '\nPulsa Enter para cerrar...'; read -r _" >/dev/null 2>&1 &
+        alacritty -e sh -c "$_runner" sh "$@" >/dev/null 2>&1 &
     else
         notify "Red" "No hay terminal gráfica (foot/xterm) para mostrar el resultado."
+        return 1
     fi
 }
 
 status_text() {
     if nm_status && has nmcli; then
-        nmcli -t -f GENERAL.STATE,GENERAL.CONNECTIVITY,DEVICE general status 2>/dev/null
+        nmcli -t -f STATE,CONNECTIVITY general status 2>/dev/null
         printf '\n'
         nmcli device status 2>/dev/null
     elif has nmcli; then
@@ -89,8 +107,10 @@ status_text() {
 get_wifi_list() {
     # Verificar cache
     if [ -f "$WIFI_CACHE" ]; then
-        cache_age=$(($(date +%s) - $(stat -c %Y "$WIFI_CACHE" 2>/dev/null || echo 0)))
-        if [ "$cache_age" -lt "$WIFI_CACHE_TTL" ]; then
+        _now=$(date +%s)
+        _mtime=$(file_mtime "$WIFI_CACHE" 2>/dev/null || echo 0)
+        _age=$((_now - _mtime))
+        if [ "$_age" -ge 0 ] && [ "$_age" -lt "$WIFI_CACHE_TTL" ]; then
             cat "$WIFI_CACHE"
             return 0
         fi
@@ -106,7 +126,7 @@ get_wifi_list() {
 trigger_wifi_rescan() {
     nmcli device wifi rescan 2>/dev/null || :
     # Actualizar cache en background después de un breve delay
-    (sleep 2 && get_wifi_list >/dev/null 2>&1) &
+    (sleep 2 && get_wifi_list >/dev/null 2>&1) >/dev/null 2>&1 &
 }
 
 wifi_scan_and_connect() {
@@ -122,18 +142,19 @@ wifi_scan_and_connect() {
     [ -n "$list" ] || { printf 'No se detectaron redes. Activa el Wi-Fi o acerca el equipo al router.\n' >&2; return 1; }
 
     if has fuzzel; then
-        ssid_line=$(printf '%s\n' "$list" | fuzzel --dmenu --prompt "Wi-Fi > " --lines 15)
+        ssid_line=$(printf '%s\n' "$list" | fuzzel --dmenu --prompt "Wi-Fi > " --lines 15) || return 0
     elif has fzf; then
-        ssid_line=$(printf '%s\n' "$list" | fzf --prompt "Wi-Fi > ")
+        ssid_line=$(printf '%s\n' "$list" | fzf --prompt "Wi-Fi > ") || return 0
     else
         printf 'Instala fuzzel o fzf para elegir la red.\n' >&2
         return 1
     fi
     [ -n "${ssid_line:-}" ] || return 0
     ssid=$(printf '%s\n' "$ssid_line" | sed 's/ (.*//')
+    [ -n "$ssid" ] || return 1
 
     # Conectar con nmcli --ask (pide contraseña interactivamente en terminal)
-    terminal "nmcli --ask device wifi connect \"$ssid\" && printf '\n\033[1;32mConectado a %s\033[0m\n' \"$ssid\" || printf '\n\033[1;31mError al conectar a %s\033[0m\n' \"$ssid\""
+    terminal nmcli --ask device wifi connect "$ssid"
 }
 
 menu() {
@@ -144,7 +165,9 @@ menu() {
     else
         printf '%s\n' "$1" >&2
         printf 'Selecciona una opción: ' >&2
-        read -r n
+        n=
+        read -r n || return 0
+        case "$n" in ''|*[!0-9]*) return 0 ;; esac
         printf '%s\n' "$1" | sed -n "${n}p"
     fi
 }
@@ -155,9 +178,18 @@ case "${1:-}" in
         exit 0 ;;
     --diag)
         printf '== nmcli ==\n'
-        if has nmcli; then nmcli general status 2>/dev/null; nmcli device status 2>/dev/null; else printf 'nmcli no instalado (usa nmtui)\n'; fi
+        if has nmcli; then
+            nmcli general status 2>/dev/null
+            nmcli device status 2>/dev/null
+        else
+            printf 'nmcli no instalado (usa nmtui)\n'
+        fi
         printf '\n== servicio ==\n'
-        "$SERVICE" status nm 2>/dev/null || :
+        if [ -x "$SERVICE" ]; then
+            "$SERVICE" status nm 2>/dev/null || :
+        else
+            printf 'poem-service no disponible\n'
+        fi
         printf '\n== estado ==\n'
         status_text
         exit 0 ;;
@@ -194,17 +226,17 @@ Diagnóstico"
 has nmcli && options="$options
 Reiniciar NetworkManager (puede cortar la conexión)"
 
-choice=$(menu "$options")
+choice=$(menu "$options") || exit 0
 [ -n "${choice:-}" ] || exit 0
 
 case "$choice" in
     "Estado de la red"*)
-        terminal "$SELF --status" ;;
+        terminal "$SELF" --status ;;
     "Wi-Fi: escanear y conectar")
         wifi_scan_and_connect ;;
     "Abrir nmtui")
         if nm_ensure && has nmtui; then
-            terminal "nmtui"
+            terminal nmtui
         else
             printf 'nmtui no está disponible o NetworkManager no se pudo iniciar.\n' >&2
         fi ;;
@@ -220,11 +252,13 @@ case "$choice" in
             fi
         fi ;;
     "Editor de conexiones")
-        if nm_ensure && has nmtui; then terminal "nmtui-edit"; else printf 'nmtui no está disponible.\n' >&2; fi ;;
+        if nm_ensure && has nmtui; then terminal nmtui-edit; else printf 'nmtui no está disponible.\n' >&2; fi ;;
     "Diagnóstico")
-        terminal "$SELF --diag" ;;
+        terminal "$SELF" --diag ;;
     "Reiniciar NetworkManager (puede cortar la conexión)")
-        if has nmcli; then
+        if has nmcli && [ -x "$SERVICE" ]; then
             "$SERVICE" restart nm >/dev/null 2>&1 && printf 'NetworkManager reiniciado.\n' || printf 'No se pudo reiniciar NetworkManager.\n' >&2
+        else
+            printf 'No se pudo reiniciar NetworkManager.\n' >&2
         fi ;;
 esac

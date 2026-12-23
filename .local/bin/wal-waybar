@@ -1,16 +1,25 @@
 #!/bin/sh
 # wal-waybar — actualiza colors.css de Waybar y recarga Waybar (CSS live reload)
 # No toca labwc (sin SIGHUP). Para forzar reload de labwc usa: tema-aplicar --reload
+#
+#   wal-waybar              actualiza CSS, tema y recarga Waybar (exec)
+#   wal-waybar --no-exec    igual, pero sin exec (permite seguir al llamador)
+#   wal-waybar --no-reload  solo actualiza archivos; no recarga nada
 set -u
 src="${XDG_CACHE_HOME:-$HOME/.cache}/wal/colors-waybar.css"
 dest="${XDG_CONFIG_HOME:-$HOME/.config}/waybar/colors.css"
+bin="$HOME/.local/bin"
 mkdir -p "$(dirname "$dest")"
 if [ -s "$src" ] && ! cmp -s "$src" "$dest"; then
     tmp=$(mktemp "$dest.XXXXXX") || exit 1
-    trap 'rm -f "$tmp"' EXIT
-    cat "$src" > "$tmp"
-    mv -f "$tmp" "$dest"
-elif [ ! -f "$dest" ]; then
+    if cat "$src" > "$tmp"; then
+        chmod 644 "$tmp" 2>/dev/null || :
+        mv -f "$tmp" "$dest" || { rm -f "$tmp"; exit 1; }
+    else
+        rm -f "$tmp"
+        exit 1
+    fi
+elif [ ! -s "$dest" ]; then
     # Fallback: colors.css mínimo para que waybar no falle al iniciar
     cat > "$dest" <<'EOF'
 @define-color wal_bg #141417;
@@ -20,7 +29,20 @@ elif [ ! -f "$dest" ]; then
 EOF
 fi
 
-# Solo recarga Waybar (CSS live reload via reload_style_on_change: true)
-# No usar exec para que el llamador pueda continuar
-"$HOME/.local/bin/bar-reload" || :
+# Actualizar también labwc themerc (sin SIGHUP).
+if [ -x "$bin/tema-aplicar" ]; then
+    if [ "${1:-}" = --no-reload ]; then
+        "$bin/tema-aplicar" --no-reload || :
+    else
+        "$bin/tema-aplicar" || :
+    fi
+fi
 
+[ "${1:-}" != --no-reload ] || exit 0
+[ -x "$bin/bar-reload" ] || exit 0
+# Sin exec con --no-exec para que el llamador pueda continuar.
+if [ "${1:-}" = --no-exec ]; then
+    "$bin/bar-reload" || :
+else
+    exec "$bin/bar-reload"
+fi

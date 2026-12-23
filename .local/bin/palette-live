@@ -21,8 +21,9 @@ val() {
 
 # "rrggbb" -> "rgb:rr/gg/bb" (formato XParseColor, que entiende foot).
 xrgb() {
-    printf 'rgb:%s/%s/%s' "$(printf '%s' "$1" | cut -c1-2)" \
-        "$(printf '%s' "$1" | cut -c3-4)" "$(printf '%s' "$1" | cut -c5-6)"
+    _hx=$(printf '%s' "$1" | tr -d '#')
+    printf 'rgb:%s/%s/%s' "$(printf '%s' "$_hx" | cut -c1-2)" \
+        "$(printf '%s' "$_hx" | cut -c3-4)" "$(printf '%s' "$_hx" | cut -c5-6)"
 }
 
 out=""

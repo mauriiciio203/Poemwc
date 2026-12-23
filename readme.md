@@ -7,7 +7,7 @@ Dotfiles para **labwc**: escritorio infinito, Waybar, pywal y una estética rect
 ## Características
 
 * Labwc con `gap` 24, `cornerRadius` 0 y tema `sin-bordes`.
-* Waybar inferior con batería, usuario, coordenadas del lienzo, hora y workspaces 1-4 mediante `ext/workspaces` (`ext-workspace-v1`). Solo dos divisorias verticales y doble línea concéntrica.
+* Waybar inferior con batería, usuario, coordenadas del lienzo, hora e indicador estático de workspaces 1-4 (`custom/ws`, compatible con Waybar sin `ext/workspaces`). Solo dos divisorias verticales y doble línea concéntrica.
 * `labwc-infinite`: lienzo desplazable,`Super + Shift + H` para volver a `1.0x` conservando las coordenadas lógicas.
 * Coordenadas del lienzo en tiempo real (`[x0 y0]`) sin depender de la ventana activa.
 * Paleta en vivo con pywal/pywal16: fondo, Waybar, fuzzel y bordes de labwc se actualizan sin mover ventanas flotantes ni pestañas de `foot`.
@@ -33,6 +33,7 @@ sh install.sh --without-infinite   # solo dotfiles, sin labwc-infinite
 sh install.sh --enable-network     # fuerza arranque de NetworkManager
 sh install.sh --restore ID         # restaura dotfiles de backup
 sh install.sh --restore-net ID     # restaura configuración de red
+sh install.sh --only-dots --dir RUTA   # despliega solo dotfiles en un HOME alternativo
 ```
 
 El instalador detecta `$USER`, `$HOME`, el gestor de paquetes (`apk`, `pacman`, `apt`, `dnf`, `xbps`, `zypper`, `emerge`, `cave`, `pkg`, `pkg_add`, `pkgin`...), el init (`systemd`, `openrc`, `runit`, `s6`, `dinit`, `bsd`, `smf`) y el elevador disponible (`sudo`, `doas`, `pkexec`, `su` o root directo). Antes de tocar nada guarda un backup reversible en `~/.local/state/poemwc/backups`. Si `cava` o `pfetch` no están en los repositorios, se compilan, descargan desde Git o se omiten de forma segura como opcionales.
@@ -334,7 +335,7 @@ Los binarios se instalan en `~/.local/bin`; la configuración respeta `XDG_CONFI
 * `poem-exec` crea un bus D-Bus privado si la sesión no lo trae; así Waybar arranca también desde un TTY o un gestor de sesión mínimo.
 * Los respaldos y la restauración son locales y verificables antes de aplicar.
 * **Modo vivid**: `vivid-extract` toma el `colors.json` de pywal y reparte los roles: marcos y bordes usan el color de fondo; terminal, barra y menús usan `color4`. El texto se elige entre los colores de la misma paleta por contraste. En la tabla ANSI, 0<->4 y 8<->12 se intercambian. Solo requiere `python3`.
-* **Workspaces en Waybar**: `ext/workspaces` muestra los workspaces 1-4. El activo usa `@wal_alt` (color de acento) a plena opacidad y negrita; los inactivos quedan atenuados. Los números no llevan recuadros, cajas ni bordes.
+* **Workspaces en Waybar**: `custom/ws` muestra la lista estática `1  2  3  4` atenuada, sin recuadros, cajas ni bordes; es compatible con Waybar 0.12 sin el módulo `ext/workspaces`. Los atajos `Super + 1..4` siguen cambiando de escritorio en labwc.
 
 ## Licencia
 

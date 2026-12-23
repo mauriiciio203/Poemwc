@@ -2,7 +2,8 @@
 # Poemwc — aplica Xanh Mono Italic, EB Garamond o la fuente del sistema.
 # Mantiene el estado reversible en ~/.config/waybar/fuente-estado.
 set -eu
-cfg="$HOME/.config"
+cfg="${XDG_CONFIG_HOME:-$HOME/.config}"
+bin="$HOME/.local/bin"
 mode=xanh
 [ ! -f "$cfg/waybar/fuente-estado" ] || read -r mode < "$cfg/waybar/fuente-estado" || :
 
@@ -36,9 +37,14 @@ esac
 change() {
     f=$1; shift
     [ -f "$f" ] || return 0
-    tmp=$(mktemp "$f.XXXXXX")
+    tmp=$(mktemp "$f.XXXXXX") || return 1
     if sed "$@" "$f" > "$tmp"; then
-        if cmp -s "$tmp" "$f"; then rm -f "$tmp"; else mv -f "$tmp" "$f"; fi
+        if cmp -s "$tmp" "$f"; then
+            rm -f "$tmp"
+        else
+            chmod 644 "$tmp" 2>/dev/null || :
+            mv -f "$tmp" "$f" || { rm -f "$tmp"; return 1; }
+        fi
     else
         rm -f "$tmp"
         return 1
@@ -50,9 +56,9 @@ change "$cfg/fuzzel/fuzzel.ini" -e "s|^font=.*|font=$fuzzel|"
 
 mkdir -p "$cfg/fontconfig/conf.d"
 fcfile="$cfg/fontconfig/conf.d/65-poemwc-fonts.conf"
-tmp=$(mktemp "$fcfile.XXXXXX")
+tmp=$(mktemp "$fcfile.XXXXXX") || exit 1
 if [ "$aliases" = yes ]; then
-    cat > "$tmp" <<EOF
+    if ! cat > "$tmp" <<EOF
 <?xml version="1.0"?>
 <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
 <fontconfig>
@@ -61,17 +67,32 @@ if [ "$aliases" = yes ]; then
   <alias><family>serif</family><prefer><family>$family</family></prefer></alias>
 </fontconfig>
 EOF
+    then
+        rm -f "$tmp"
+        exit 1
+    fi
 else
-    cat > "$tmp" <<'EOF'
+    if ! cat > "$tmp" <<'EOF'
 <?xml version="1.0"?>
 <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
 <fontconfig>
   <!-- Poemwc: System Default; sin alias propios. -->
 </fontconfig>
 EOF
+    then
+        rm -f "$tmp"
+        exit 1
+    fi
 fi
-if cmp -s "$tmp" "$fcfile"; then rm -f "$tmp"; else mv -f "$tmp" "$fcfile"; fi
-command -v fc-cache >/dev/null 2>&1 && fc-cache -f >/dev/null 2>&1 || :
+if cmp -s "$tmp" "$fcfile"; then
+    rm -f "$tmp"
+else
+    chmod 644 "$tmp" 2>/dev/null || :
+    mv -f "$tmp" "$fcfile" || { rm -f "$tmp"; exit 1; }
+fi
+if command -v fc-cache >/dev/null 2>&1; then
+    fc-cache -f >/dev/null 2>&1 || :
+fi
 
 # Tamaño base para el modo lanzado directamente, sin reiniciar Waybar.
 # Preserva el font-size calculado por bar-aplicar (proporcional a la altura del perfil).
@@ -82,10 +103,15 @@ if [ -f "$cfg/waybar/font.css" ]; then
 fi
 newfont=$(printf '.modules-center label { font-family: %s; font-size: %spx; }\n' "$css" "$current_size")
 if [ ! -f "$cfg/waybar/font.css" ] || [ "$newfont" != "$(cat "$cfg/waybar/font.css")" ]; then
+    mkdir -p "$cfg/waybar"
     tmp=$(mktemp "$cfg/waybar/.font.XXXXXX") || exit 1
-    printf '%s\n' "$newfont" > "$tmp"
-    mv -f "$tmp" "$cfg/waybar/font.css"
+    if ! printf '%s\n' "$newfont" > "$tmp"; then
+        rm -f "$tmp"
+        exit 1
+    fi
+    chmod 644 "$tmp" 2>/dev/null || :
+    mv -f "$tmp" "$cfg/waybar/font.css" || { rm -f "$tmp"; exit 1; }
 fi
 [ "${1:-}" != --no-reload ] || exit 0
-exec "$HOME/.local/bin/bar-reload"
-
+[ -x "$bin/bar-reload" ] && exec "$bin/bar-reload"
+exit 0

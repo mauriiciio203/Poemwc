@@ -6,14 +6,26 @@ set -u
 img=$1
 [ -f "$img" ] || exit 1
 
+show() {
+    if command -v chafa >/dev/null 2>&1; then
+        chafa -f sixel -s "${FZF_PREVIEW_COLUMNS:-80}x${FZF_PREVIEW_LINES:-24}" "$1"
+    else
+        printf 'Vista previa no disponible (falta chafa): %s\n' "$1"
+    fi
+}
+
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/poemwc/preview"
 mkdir -p "$cache" 2>/dev/null || {
-    exec chafa -f sixel -s "${FZF_PREVIEW_COLUMNS:-80}x${FZF_PREVIEW_LINES:-24}" "$img"
+    show "$img"
+    exit 0
 }
 
 key=$(printf '%s' "$img" | cksum 2>/dev/null | awk '{print $1}')
 [ -n "${key:-}" ] || key=wallpaper
 thumb="$cache/$key.png"
+tmp=
+cleanup() { [ -z "$tmp" ] || rm -f "$tmp"; }
+trap cleanup 0 HUP INT TERM
 
 if [ ! -s "$thumb" ] || [ "$img" -nt "$thumb" ]; then
     tmp="$thumb.$$"
@@ -27,8 +39,11 @@ if [ ! -s "$thumb" ] || [ "$img" -nt "$thumb" ]; then
         vips thumbnail "$img" "$tmp" 640 2>/dev/null &&
             mv -f "$tmp" "$thumb" 2>/dev/null || rm -f "$tmp"
     fi
+    rm -f "$tmp"
+    tmp=
 fi
 
 [ -s "$thumb" ] || thumb=$img
-exec chafa -f sixel -s "${FZF_PREVIEW_COLUMNS:-80}x${FZF_PREVIEW_LINES:-24}" "$thumb"
+show "$thumb"
+exit 0
 

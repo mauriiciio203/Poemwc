@@ -38,7 +38,7 @@ if [ "${1:-}" = --set ]; then
     [ "${3:-}" = --reapply ] && reapply=yes
 else
     image=$(find "$dir" -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' \) |
-        fzf --prompt="Wallpaper > " --preview="$bin/wallpaper-preview {}" \
+        fzf --prompt="Wallpaper > " --preview="\"$bin/wallpaper-preview\" {}" \
             --preview-window=right:60%:wrap) || exit 0
 fi
 [ -f "$image" ] || exit 0

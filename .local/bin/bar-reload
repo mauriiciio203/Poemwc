@@ -1,23 +1,28 @@
 #!/bin/sh
 set -u
-if [ -z "${XDG_RUNTIME_DIR:-}" ] || [ -z "${WAYLAND_DISPLAY:-}" ]; then
-    exec "$HOME/.local/bin/bar-aplicar"
-fi
+bin="$HOME/.local/bin"
 cfgb="${XDG_CONFIG_HOME:-$HOME/.config}/waybar"
+if [ -z "${XDG_RUNTIME_DIR:-}" ] || [ -z "${WAYLAND_DISPLAY:-}" ]; then
+    exec "$bin/bar-aplicar"
+fi
 mode=larga
-[ ! -f "$cfgb/estado" ] || read -r mode < "$cfgb/estado" || :
+if [ -r "$cfgb/estado" ]; then
+    read -r mode < "$cfgb/estado" || :
+fi
 case "$mode" in
-    pequena|pequeña|small) mode=pequena;;
-    oculta|off|none|ocultar) exit 0;;
-    *) mode=larga;;
+    pequena|pequeña|small) mode=pequena ;;
+    oculta|off|none|ocultar) exit 0 ;;
+    *) mode=larga ;;
 esac
 cfg="$cfgb/$mode/config.jsonc"
 style="$cfgb/$mode/style.css"
-[ -f "$style" ] || exec "$HOME/.local/bin/bar-aplicar"
+[ -f "$style" ] || exec "$bin/bar-aplicar"
 
 state="$XDG_RUNTIME_DIR/poemwc-${WAYLAND_DISPLAY##*/}"
 pidfile="$state/waybar.pid"
 pid=
+p=
+b=
 if [ -r "$pidfile" ]; then
     IFS=' ' read -r p b < "$pidfile" || :
     case "$p" in ''|*[!0-9]*) ;; *)
@@ -33,8 +38,8 @@ fi
 grep -q '"reload_style_on_change"[[:space:]]*:[[:space:]]*true' "$cfg" 2>/dev/null || exit 0
 
 tmp=$(mktemp "$style.XXXXXX") || exit 1
-trap 'rm -f "$tmp"' EXIT
+trap 'rm -f "$tmp"' 0 HUP INT TERM
 cat "$style" > "$tmp" || exit 1
+chmod 644 "$tmp" 2>/dev/null || :
 mv -f "$tmp" "$style" || exit 1
-trap - EXIT HUP INT TERM
-
+trap - 0 HUP INT TERM
